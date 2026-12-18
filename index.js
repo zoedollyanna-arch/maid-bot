@@ -67,7 +67,7 @@ karleeClient = client;
 
 const KARLEE_SYSTEMS = {
 	security: { emoji: "🛡️", label: "Estate Security", color: "#f9e2af" },
-	chores: { emoji: "🧹", label: "Chore Club", color: "#a6e3a1" },
+	chores: { emoji: "♡", label: "Chore Club", color: "#f5c2e7" },
 };
 
 function sendJson(res, status, payload) {
@@ -155,7 +155,12 @@ async function flushKarleeEvents() {
 			const channel = await karleeClient.channels.fetch(KARLEE_DISCORD_CHANNEL_ID);
 			if (!channel || typeof channel.send !== "function") throw new Error("Tending channel unavailable");
 			const meta = KARLEE_SYSTEMS[event.system];
-			const embed = butlerEmbed(`${meta.emoji} ${event.title}`, event.description || " ", event.color);
+			const description = event.description || " ";
+			const embed = butlerEmbed(
+				`${meta.emoji} ${event.title}`,
+				event.system === "chores" && description.trim() ? `♡ ${description} ♡` : description,
+				event.color
+			);
 			if (event.fields.length > 0) embed.addFields(event.fields);
 			await channel.send({ embeds: [embed] });
 			pendingKarleeEvents.shift();
