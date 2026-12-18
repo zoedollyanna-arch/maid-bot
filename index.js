@@ -68,6 +68,7 @@ karleeClient = client;
 const KARLEE_SYSTEMS = {
 	security: { emoji: "🛡️", label: "Estate Security", color: "#f9e2af" },
 	chores: { emoji: "♡", label: "Chore Club", color: "#f5c2e7" },
+	estate: { emoji: "🏰", label: "Estate Report", color: "#89dceb" },
 };
 
 function sendJson(res, status, payload) {
@@ -141,6 +142,42 @@ function sanitizeKarleeEvent(payload) {
 	};
 }
 
+function emptyKarleeState() {
+	return {
+		guests: { summary: "", updatedAt: 0 },
+		chores: { dishes: null, trash: null, updatedAt: 0 },
+	};
+}
+
+function recordKarleeEventData(guildState, event) {
+	if (!guildState) return;
+	if (!guildState.karlee) guildState.karlee = emptyKarleeState();
+	const karlee = guildState.karlee;
+	if (!karlee.guests) karlee.guests = { summary: "", updatedAt: 0 };
+	if (!karlee.chores) karlee.chores = { dishes: null, trash: null, updatedAt: 0 };
+
+	if (event.system === "estate") {
+		karlee.guests = { summary: event.description || "", updatedAt: Date.now() };
+	} else if (event.system === "chores" && event.title === "Chore Assignment") {
+		const match = /^(.*?)\s+is assigned to\s+(dishes|trash)\s+duty/i.exec(event.description || "");
+		if (match) {
+			const slot = match[2].toLowerCase() === "trash" ? "trash" : "dishes";
+			karlee.chores[slot] = cleanKarleeText(match[1], 40) || "Anyone";
+			karlee.chores.updatedAt = Date.now();
+		}
+	}
+	scheduleSave();
+}
+
+let karleeGuildId = null;
+async function karleeGuildState() {
+	if (!karleeGuildId) {
+		const channel = await karleeClient.channels.fetch(KARLEE_DISCORD_CHANNEL_ID);
+		if (channel?.guildId) karleeGuildId = channel.guildId;
+	}
+	return karleeGuildId ? getGuildState(karleeGuildId) : null;
+}
+
 function queueKarleeEvent(event) {
 	pendingKarleeEvents.push(event);
 	while (pendingKarleeEvents.length > 100) pendingKarleeEvents.shift();
@@ -154,6 +191,8 @@ async function flushKarleeEvents() {
 		try {
 			const channel = await karleeClient.channels.fetch(KARLEE_DISCORD_CHANNEL_ID);
 			if (!channel || typeof channel.send !== "function") throw new Error("Tending channel unavailable");
+			const guildState = channel.guildId ? getGuildState(channel.guildId) : null;
+			if (guildState) recordKarleeEventData(guildState, event);
 			const meta = KARLEE_SYSTEMS[event.system];
 			const description = event.description || " ";
 			const embed = butlerEmbed(
@@ -202,6 +241,16 @@ async function handleHttpRequest(req, res) {
 		const event = sanitizeKarleeEvent(payload);
 		if (!event) {
 			sendJson(res, 400, { error: "Invalid Karlee event" });
+			return;
+		}
+		if (event.system === "estate") {
+			try {
+				const guildState = await karleeGuildState();
+				if (guildState) recordKarleeEventData(guildState, event);
+			} catch (error) {
+				console.error("Failed to record Karlee estate report:", error);
+			}
+			sendJson(res, 202, { ok: true });
 			return;
 		}
 		queueKarleeEvent(event);
@@ -267,6 +316,7 @@ function getGuildState(guildId) {
 			favor: {},
 			checkIns: {},
 			incidents: [],
+			karlee: emptyKarleeState(),
 		};
 	}
 	if (!data.guilds[guildId].welcomeChannelId) data.guilds[guildId].welcomeChannelId = DEFAULT_WELCOME_CHANNEL_ID;
@@ -274,6 +324,9 @@ function getGuildState(guildId) {
 	if (!data.guilds[guildId].cooldowns) data.guilds[guildId].cooldowns = {};
 	if (!data.guilds[guildId].favor) data.guilds[guildId].favor = {};
 	if (!data.guilds[guildId].checkIns) data.guilds[guildId].checkIns = {};
+	if (!data.guilds[guildId].karlee) data.guilds[guildId].karlee = emptyKarleeState();
+	if (!data.guilds[guildId].karlee.guests) data.guilds[guildId].karlee.guests = { summary: "", updatedAt: 0 };
+	if (!data.guilds[guildId].karlee.chores) data.guilds[guildId].karlee.chores = { dishes: null, trash: null, updatedAt: 0 };
 
 	// Seed Princess Jwett & Mother Jwett
 	ensureSeedData(data.guilds[guildId]);

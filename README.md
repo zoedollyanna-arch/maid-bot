@@ -122,7 +122,7 @@ Second Life scripts send JSON like:
 }
 ```
 
-Supported `system` values are `security` and `chores`. Events are posted as embeds to the configured tending channel. Set `KARLEE_API_SECRET` to the same value used by `discordSecret` in the Second Life scripts before deploying the bridge.
+Supported `system` values are `security`, `chores`, and `estate`. `security` and `chores` events are posted as embeds to the configured tending channel; `chores` uses the Chore Club's soft styling. `estate` events are stored for the daily morning tending report instead of being posted immediately. Set `KARLEE_API_SECRET` to the same value used by `discordSecret` in the Second Life scripts before deploying the bridge.
 
 ---
 

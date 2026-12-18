@@ -1686,6 +1686,30 @@ function buildMorningTendingMessage(guildState) {
 		.setFooter({ text: "Jwett Estates • Daily Morning Tending • Made with love ♡" })
 		.setTimestamp();
 
+	const karlee = guildState.karlee;
+	if (karlee) {
+		const fields = [];
+		if (karlee.guests?.summary) {
+			fields.push({
+				name: "🏰 Karlee Highrise Guests",
+				value: `${karlee.guests.summary}\nLast report: <t:${Math.floor((karlee.guests.updatedAt || 0) / 1000)}:R>`,
+				inline: false,
+			});
+		}
+		const chores = karlee.chores || {};
+		const assignments = [];
+		if (chores.dishes) assignments.push(`Dishes • ${chores.dishes}`);
+		if (chores.trash) assignments.push(`Trash • ${chores.trash}`);
+		if (assignments.length > 0) {
+			fields.push({
+				name: "🧹 Chore Club Assignments",
+				value: `${assignments.join("   •   ")}\nUpdated: <t:${Math.floor((chores.updatedAt || 0) / 1000)}:R>`,
+				inline: false,
+			});
+		}
+		if (fields.length > 0) embed.addFields(fields);
+	}
+
 	const selectMenu = new StringSelectMenuBuilder()
 		.setCustomId("estate_morning_select")
 		.setPlaceholder("🥞 Choose your fresh morning breakfast plate...")
