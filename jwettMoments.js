@@ -248,7 +248,7 @@ const MOMENT_DEFINITIONS = {
 				return (
 					`🌙 **A Manor Lullaby**\n\n` +
 					`${actor} softly hums a tranquil bedtime melody. ${target} gives a tiny sigh of pure contentment and falls into sweet, peaceful sleep.\n\n` +
-					`*The maid quietly dims the chandelier in the corridor. A beautiful memory is saved to Jwett Estates.* ♡`
+					`*The butler quietly dims the chandelier in the corridor. A beautiful memory is saved to Jwett Estates.* ♡`
 				);
 			}
 			return (
@@ -590,7 +590,7 @@ const MOMENT_DEFINITIONS = {
 			dessert: {
 				narrative: (actor, target) =>
 					`🍰 **Saving Room for Sweets!**\n\n` +
-					`${target} grins playfully: *"I heard the maid made double-fudge lava cake for dessert tonight!"*\n\n` +
+					`${target} grins playfully: *"I heard the butler made double-fudge lava cake for dessert tonight!"*\n\n` +
 					`**${actor.displayName.toUpperCase()}'S TURN:**`,
 				followUps: [{ key: "eat", label: "😋 'Only if you finish your vegetables!'", style: ButtonStyle.Primary }],
 			},
@@ -614,8 +614,8 @@ const MOMENT_DEFINITIONS = {
 		banner: "👩‍🍳 Cooking in the Manor Kitchen",
 		subTitle: "Jwett Estates • Family Life",
 		starterText: (actor, target) =>
-			`*${actor} ties on a floral apron and invites ${target} into the warm manor kitchen, where savory aromas and sweet baking vanilla fill the air.*\n\n` +
-			`*"Grab an apron! Let's make something incredible together."* 🍳✨\n\n` +
+			`*${actor} adjusts a crisp waistcoat and invites ${target} into the warm manor kitchen, where savory aromas and sweet baking vanilla fill the air.*\n\n` +
+			`*"Take a whisk! Let's prepare something incredible together."* 🍳✨\n\n` +
 			`**${target.displayName.toUpperCase()}'S TURN:**`,
 		targetOptions: [
 			{ key: "taste", label: "🥄 Taste Test with Spoon", style: ButtonStyle.Primary },
@@ -1029,7 +1029,7 @@ function buildJwettMomentSlashCommands() {
 	commands.push(
 		new SlashCommandBuilder()
 			.setName("morning")
-			.setDescription("Call the maid's morning tending & interactive breakfast cart.")
+			.setDescription("Call the butler's morning tending & interactive breakfast cart.")
 			.toJSON()
 	);
 
@@ -1037,7 +1037,7 @@ function buildJwettMomentSlashCommands() {
 	commands.push(
 		new SlashCommandBuilder()
 			.setName("night")
-			.setDescription("Call the maid's nightly turn-down service, comfort teas & late-night treats.")
+			.setDescription("Call the butler's nightly turn-down service, comfort teas & late-night treats.")
 			.toJSON()
 	);
 
@@ -1096,7 +1096,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 				.setColor(COLORS.ESTATE)
 				.setTitle("🕰️ Jwett Estates • Daily Tending Schedule")
 				.setDescription(
-					`The maid tends to the household twice daily without unsolicited disruption:\n\n` +
+					`The butler tends to the household twice daily without unsolicited disruption:\n\n` +
 					`☀️ **Morning Breakfast Cart:** \`${morningTime}\` (Daily)\n` +
 					`🌙 **Nightly Turn-Down & Comforts:** \`${nightTime}\` (Daily)\n` +
 					`📢 **Tending Channel:** ${channelText}\n\n` +
@@ -1431,13 +1431,13 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 	if (interaction.customId.startsWith("estate_morning_")) {
 		if (interaction.customId === "estate_morning_greet") {
 			await interaction.reply({
-				content: `☀️ **Good morning, Jwett Estates!** <@${interaction.user.id}> steps into the morning hall with a bright smile. The maid curtsies warmly: *"A wonderful morning to you, dear! Help yourself to fresh breakfast and hot tea from the cart."* 🌸`,
+				content: `☀️ **Good morning, Jwett Estates!** <@${interaction.user.id}> steps into the morning hall with a bright smile. The Head Butler bows warmly: *"A wonderful morning to you, dear! Help yourself to fresh breakfast and hot tea from the cart."* 🌸`,
 			});
 			return true;
 		}
 		if (interaction.customId === "estate_morning_mother") {
 			await interaction.reply({
-				content: `👑 **Morning Blessings for Mother Jwett!** <@${interaction.user.id}> sends heartfelt love and reverence to Mother Jwett (<@${MOTHER_ID}>)! The maid bows low: *"May the beloved Matriarch of Jwett Estates enjoy a glorious, peaceful, and triumphant day."* 💕✨`,
+				content: `👑 **Morning Blessings for Mother Jwett!** <@${interaction.user.id}> sends heartfelt love and reverence to Mother Jwett (<@${MOTHER_ID}>)! The butler bows low: *"May the beloved Matriarch of Jwett Estates enjoy a glorious, peaceful, and triumphant day."* 💕✨`,
 			});
 			return true;
 		}
@@ -1452,7 +1452,7 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 	if (interaction.customId.startsWith("estate_night_")) {
 		if (interaction.customId === "estate_night_blanket") {
 			await interaction.reply({
-				content: `🛏️ **Nightly Turn-Down:** The maid attends to <@${interaction.user.id}>'s chambers, fluffs the down pillows, turns down the crisp linen duvet, and leaves an extra plush weighted throw blanket. *"May you rest deeply and peacefully tonight."* 🌙🕯️`,
+				content: `🛏️ **Nightly Turn-Down:** The butler attends to <@${interaction.user.id}>'s chambers, fluffs the down pillows, turns down the crisp linen duvet, and leaves an extra plush weighted throw blanket. *"May you rest deeply and peacefully tonight."* 🌙🕯️`,
 			});
 			return true;
 		}
@@ -1492,7 +1492,7 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 		}
 		if (interaction.customId === "estate_night_goodnight") {
 			await interaction.reply({
-				content: `🕯️ **Goodnight, Beloved Estate:** <@${interaction.user.id}> whispers goodnight wishes to the household. The maid softly dims the corridor lights: *"Goodnight, precious soul. Sleep safely and soundly until the morning sun."* 😴🌙`,
+				content: `🕯️ **Goodnight, Beloved Estate:** <@${interaction.user.id}> whispers goodnight wishes to the household. The butler softly dims the corridor lights: *"Goodnight, precious soul. Sleep safely and soundly until the morning sun."* 😴🌙`,
 			});
 			return true;
 		}
@@ -1678,7 +1678,7 @@ function buildMorningTendingMessage(guildState) {
 		.setTitle("☀️ Good Morning, Jwett Estates • Estate Breakfast Cart")
 		.setDescription(
 			`*Golden morning sunlight streams through the tall arched windows of Jwett Estates, glistening across freshly polished floors.*\n\n` +
-			`The maid curtsies deeply before the household with a gleaming silver breakfast cart:\n\n` +
+			`The Head Butler bows deeply before the household with a gleaming silver breakfast cart:\n\n` +
 			`*"Good morning to the beautiful family and guests of Jwett Estates! A glorious new day has dawned.\n` +
 			`Fresh estate coffee and floral teas are steaming, and breakfast has just been prepared in the manor kitchen.\n\n` +
 			`Please choose your morning breakfast plate from the cart below, or send your morning wishes to Mother Jwett & family!"* 🥞☕🍳`
@@ -1760,7 +1760,7 @@ function buildNightTendingMessage(guildState) {
 		.setTitle("🌙 Good Evening, Jwett Estates • Nightly Turn-Down & Comforts")
 		.setDescription(
 			`*The hearth crackles softly in the drawing room as twilight blankets the manor grounds.*\n\n` +
-			`The grand chandeliers have been dimmed to a warm amber glow. The maid walks the quiet corridors with the evening turn-down cart:\n\n` +
+			`The grand chandeliers have been dimmed to a warm amber glow. The butler walks the quiet corridors with the evening turn-down cart:\n\n` +
 			`*"Good evening, Madame and household. The estate gates are barred and all is safe for the night.\n\n` +
 			`Before everyone retires to their chambers, please enjoy an evening treat, warm tea, or turn-down service. ` +
 			`May tonight bring you peaceful, untroubled rest."* 🍪🫖🕯️`
@@ -1844,12 +1844,12 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 		const breakfastData = {
 			bf_pancakes: {
 				title: "🥞 Fresh Buttermilk Pancakes Served!",
-				desc: `*The maid glides forward with a warm porcelain plate piled with fluffy golden buttermilk pancakes, sweet cream butter melting across warm berry compote and pure amber maple syrup for <@${userId}>.*\n\n*"A warm, energizing breakfast to start your day in the estate, dear!"* 🌸`,
+				desc: `*The butler glides forward with a warm porcelain plate piled with fluffy golden buttermilk pancakes, sweet cream butter melting across warm berry compote and pure amber maple syrup for <@${userId}>.*\n\n*"A warm, energizing breakfast to start your day in the estate, dear!"* 🌸`,
 				favor: 1
 			},
 			bf_benedict: {
 				title: "🍳 Eggs Benedict on Brioche Served!",
-				desc: `*The maid presents a gleaming silver platter with farm-fresh poached eggs on toasted golden brioche, draped in velvety hollandaise with smoked ham and fresh herbs for <@${userId}>.*\n\n*"A royal breakfast fit for a distinguished morning."* ✨`,
+				desc: `*The butler presents a gleaming silver platter with farm-fresh poached eggs on toasted golden brioche, draped in velvety hollandaise with smoked ham and fresh herbs for <@${userId}>.*\n\n*"A royal breakfast fit for a distinguished morning."* ✨`,
 				favor: 1
 			},
 			bf_croissant: {
@@ -1874,7 +1874,7 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 			},
 			bf_mother: {
 				title: "👑 Imperial Morning Service for Mother Jwett!",
-				desc: `*The maid lowers into a reverent curtsy before Mother Jwett (<@${MOTHER_ID}>), lifting a domed silver cloche to reveal poached eggs, seasonal pastries, fresh estate berries, and steaming royal English breakfast tea in vintage bone china.*\n\n*"A blessed and glorious morning to you, Mother Jwett. May Your day at the estate be peaceful, triumphant, and surrounded by love."* ☕👑✨`,
+				desc: `*The Head Butler lowers into a reverent bow before Mother Jwett (<@${MOTHER_ID}>), lifting a domed silver cloche to reveal poached eggs, seasonal pastries, fresh estate berries, and steaming royal English breakfast tea in vintage bone china.*\n\n*"A blessed and glorious morning to you, Mother Jwett. May your day at the estate be peaceful, triumphant, and surrounded by love."* ☕👑✨`,
 				favor: 2
 			}
 		};
@@ -1898,7 +1898,7 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 		const nightData = {
 			nt_cookies: {
 				title: "🍪 Warm Cookies & Steamed Milk Served!",
-				desc: `*The maid delivers a warm ceramic plate of freshly baked chocolate chip cookies alongside a steaming mug of vanilla milk to <@${userId}>.*\n\n*"Careful with the first bite, the chocolate is still melted and warm! May tonight bring you deep, untroubled sleep."* 🥛✨`,
+				desc: `*The butler delivers a warm ceramic plate of freshly baked chocolate chip cookies alongside a steaming mug of vanilla milk to <@${userId}>.*\n\n*"Careful with the first bite, the chocolate is still melted and warm! May tonight bring you deep, untroubled sleep."* 🥛✨`,
 				favor: 1
 			},
 			nt_tea: {
@@ -1923,7 +1923,7 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 			},
 			nt_mother: {
 				title: "👑 Evening Herbal Cordial Presented to Mother Jwett!",
-				desc: `*The maid curtsies low and presents Mother Jwett (<@${MOTHER_ID}>) with a hand-blended nighttime chamomile cordial in a cut-crystal goblet.*\n\n*"The manor gates are barred, the candles are trimmed, and Princess Jwett is safe and loved under Your roof. Rest with complete tranquility, Mother Jwett."* 🌙🕯️👑`,
+				desc: `*The Head Butler bows low and presents Mother Jwett (<@${MOTHER_ID}>) with a hand-blended nighttime chamomile cordial in a cut-crystal goblet.*\n\n*"The manor gates are barred, the candles are trimmed, and Princess Jwett is safe and loved under Your roof. Rest with complete tranquility, Mother Jwett."* 🌙🕯️👑`,
 				favor: 2
 			}
 		};

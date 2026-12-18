@@ -1,15 +1,21 @@
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
+const crypto = require("crypto");
+require("dotenv").config();
 
-// ── Render Web Service keep-alive ──────────────────────────────────────────
+// ── Web Service keep-alive & Karlee event bridge ───────────────────────────
 // Render's free tier requires a listening HTTP server or it will kill the
-// process. This tiny server just returns 200 OK for health checks.
+// process. This server also accepts authenticated Second Life notifications.
 const PORT = process.env.PORT || 3000;
-http.createServer((req, res) => {
-	res.writeHead(200, { "Content-Type": "text/plain" });
-	res.end("Maid bot is on duty. 🧹");
-}).listen(PORT, () => console.log(`[HTTP] Health server listening on port ${PORT}`));
+const KARLEE_EVENT_PATH = "/api/karlee/event";
+const KARLEE_DISCORD_CHANNEL_ID = process.env.KARLEE_DISCORD_CHANNEL_ID || "1461354238902014124";
+const KARLEE_API_SECRET = process.env.KARLEE_API_SECRET || "";
+const KARLEE_MAX_BODY_BYTES = 16 * 1024;
+const pendingKarleeEvents = [];
+let karleeClient = null;
+
+http.createServer(handleHttpRequest).listen(PORT, () => console.log(`[HTTP] Health server listening on port ${PORT}`));
 // ──────────────────────────────────────────────────────────────────────────
 
 const {
@@ -29,7 +35,6 @@ const {
 	ContextMenuCommandBuilder,
 	ApplicationCommandType,
 } = require("discord.js");
-require("dotenv").config();
 const {
 	buildJwettMomentSlashCommands,
 	handleJwettMomentCommand,
@@ -58,6 +63,148 @@ const client = new Client({
 	],
 	partials: [Partials.Channel, Partials.GuildMember, Partials.User],
 });
+karleeClient = client;
+
+const KARLEE_SYSTEMS = {
+	security: { emoji: "🛡️", label: "Estate Security", color: "#f9e2af" },
+	chores: { emoji: "🧹", label: "Chore Club", color: "#a6e3a1" },
+};
+
+function sendJson(res, status, payload) {
+	res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+	res.end(JSON.stringify(payload));
+}
+
+function readRequestBody(req) {
+	return new Promise((resolve, reject) => {
+		let size = 0;
+		let tooLarge = false;
+		const chunks = [];
+		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > KARLEE_MAX_BODY_BYTES) {
+				tooLarge = true;
+				return;
+			}
+			chunks.push(chunk);
+		});
+		req.on("end", () => {
+			if (tooLarge) {
+				const error = new Error("Payload too large");
+				error.status = 413;
+				reject(error);
+				return;
+			}
+			resolve(Buffer.concat(chunks).toString("utf8"));
+		});
+		req.on("error", reject);
+	});
+}
+
+function cleanKarleeText(value, maxLength) {
+	return String(value ?? "")
+		.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+		.replace(/[^\S\r\n]+/g, " ")
+		.trim()
+		.slice(0, maxLength);
+}
+
+function karleeSecretMatches(provided) {
+	if (!KARLEE_API_SECRET || typeof provided !== "string") return false;
+	const expected = Buffer.from(KARLEE_API_SECRET, "utf8");
+	const actual = Buffer.from(provided, "utf8");
+	return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function sanitizeKarleeEvent(payload) {
+	if (!payload || typeof payload !== "object") return null;
+	const system = KARLEE_SYSTEMS[payload.system] ? payload.system : null;
+	const title = cleanKarleeText(payload.title, 120);
+	if (!system || !title) return null;
+
+	const color = /^#[0-9a-f]{6}$/i.test(payload.color || "") ? payload.color : KARLEE_SYSTEMS[system].color;
+	const fields = (Array.isArray(payload.fields) ? payload.fields : [])
+		.slice(0, 5)
+		.map((field) => ({
+			name: cleanKarleeText(field?.name, 256),
+			value: cleanKarleeText(field?.value, 1024),
+			inline: field?.inline === true,
+		}))
+		.filter((field) => field.name && field.value);
+
+	return {
+		system,
+		title,
+		description: cleanKarleeText(payload.description, 1800),
+		color,
+		fields,
+	};
+}
+
+function queueKarleeEvent(event) {
+	pendingKarleeEvents.push(event);
+	while (pendingKarleeEvents.length > 100) pendingKarleeEvents.shift();
+	void flushKarleeEvents();
+}
+
+async function flushKarleeEvents() {
+	if (!karleeClient?.isReady()) return;
+	while (pendingKarleeEvents.length > 0) {
+		const event = pendingKarleeEvents[0];
+		try {
+			const channel = await karleeClient.channels.fetch(KARLEE_DISCORD_CHANNEL_ID);
+			if (!channel || typeof channel.send !== "function") throw new Error("Tending channel unavailable");
+			const meta = KARLEE_SYSTEMS[event.system];
+			const embed = butlerEmbed(`${meta.emoji} ${event.title}`, event.description || " ", event.color);
+			if (event.fields.length > 0) embed.addFields(event.fields);
+			await channel.send({ embeds: [embed] });
+			pendingKarleeEvents.shift();
+		} catch (error) {
+			console.error("Failed to post Karlee event:", error);
+			pendingKarleeEvents.shift();
+		}
+	}
+}
+
+async function handleHttpRequest(req, res) {
+	try {
+		const url = new URL(req.url || "/", "http://localhost");
+		if ((req.method === "GET" || req.method === "HEAD") && ["/", "/health"].includes(url.pathname)) {
+			res.writeHead(200, { "Content-Type": "text/plain" });
+			res.end("Jwett Family Estates Head Butler is on duty.");
+			return;
+		}
+		if (req.method !== "POST" || url.pathname !== KARLEE_EVENT_PATH) {
+			sendJson(res, 404, { error: "Not found" });
+			return;
+		}
+		if (!KARLEE_API_SECRET) {
+			sendJson(res, 503, { error: "Karlee bridge is not configured" });
+			return;
+		}
+		const body = await readRequestBody(req);
+		let payload;
+		try {
+			payload = JSON.parse(body);
+		} catch {
+			sendJson(res, 400, { error: "Invalid JSON" });
+			return;
+		}
+		if (!karleeSecretMatches(payload?.secret)) {
+			sendJson(res, 401, { error: "Unauthorized" });
+			return;
+		}
+		const event = sanitizeKarleeEvent(payload);
+		if (!event) {
+			sendJson(res, 400, { error: "Invalid Karlee event" });
+			return;
+		}
+		queueKarleeEvent(event);
+		sendJson(res, 202, { ok: true });
+	} catch (error) {
+		sendJson(res, error.status || 500, { error: error.status ? error.message : "Karlee bridge error" });
+	}
+}
 
 let data = loadData();
 let saveTimer = null;
@@ -71,10 +218,10 @@ function loadData() {
 			guilds: {},
 			global: {
 				statusRotation: [
-					"Polishing silverware",
-					"Judging quietly",
-					"Preparing snacks",
-					"Watching the hallway",
+					"Inspecting the silver service",
+					"Maintaining estate composure",
+					"Preparing the tea service",
+					"Watching the estate corridors",
 				],
 				statusIntervalMinutes: 10,
 			},
@@ -136,10 +283,10 @@ function getGuildState(guildId) {
 }
 
 function buildWelcomeGreeting(member) {
-	const embed = maidEmbed(
+	const embed = butlerEmbed(
 		"🚪 Welcome to Jwett Estates",
-		`The grand carriage arrives before the estate gates, and the Maid curtsies warmly in welcome.\n\n` +
-		`*"Good day, and welcome to **Jwett Estates**, <@${member.id}>! I am the estate's resident maid. It is my utmost duty to ensure our halls remain immaculate, the tea is fresh, and all residents and honored guests are tended to."*\n\n` +
+		`The grand carriage arrives before the estate gates, and the Jwett Family Estates Head Butler bows warmly in welcome.\n\n` +
+		`*"Good day, and welcome to **Jwett Family Estates**, <@${member.id}>! I am the estate's Head Butler. It is my duty to ensure our halls remain immaculate, the tea is fresh, and all residents and honored guests are attended to with proper service."*\n\n` +
 		`**📜 Household Structure & Estate Roles:**\n` +
 		`• 👑 **Head of Household** — Masters of the estate; directing household affairs, setting curfews, and calling family meetings.\n` +
 		`• 🧸 **Kids** — The young masters and misses; protected by the house, guided with study, tucked in at night, and rewarded with sweets.\n` +
@@ -211,7 +358,7 @@ function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
 			return {
 				title: "👑 Beloved Matriarch",
 				level: "golden",
-				desc: "Sovereign Mother of Jwett Estates. Held in supreme reverence and love, receiving prioritized devotion and imperial service from the maid."
+				desc: "Sovereign Mother of Jwett Estates. Held in supreme reverence and love, receiving prioritized devotion and imperial service from the butler."
 			};
 		}
 		if (isHead) {
@@ -224,7 +371,7 @@ function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
 		return {
 			title: "🌟 Golden Child",
 			level: "golden",
-			desc: "Immune to curfew callouts, unlocks secret gourmet treats, receives prioritized maid affection."
+			desc: "Immune to curfew callouts, unlocks secret gourmet treats, receives prioritized butler affection."
 		};
 	}
 	if (favor >= 10) {
@@ -259,7 +406,7 @@ function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
 		return {
 			title: "⚠️ On Thin Ice",
 			level: "warning",
-			desc: "Under watchful maid supervision; chores are inspected with a critical eye."
+			desc: "Under watchful butler supervision; chores are inspected with a critical eye."
 		};
 	}
 	return {
@@ -270,12 +417,12 @@ function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
 }
 
 // Embed builder utility
-function maidEmbed(title, description, color = "#f5c2e7") {
+function butlerEmbed(title, description, color = "#f5c2e7") {
 	return new EmbedBuilder()
 		.setColor(color)
 		.setTitle(title)
 		.setDescription(description)
-		.setFooter({ text: "The Maid • Household System" })
+		.setFooter({ text: "Jwett Family Estates • Head Butler" })
 		.setTimestamp();
 }
 
@@ -430,8 +577,8 @@ function getResponse(command, mode) {
 			tired: ["Sit. I will handle things."],
 		},
 		hug: {
-			polite: ["The Maid offers a gentle hug."],
-			sassy: ["The Maid offers a firm but loving hug."],
+			polite: ["The Butler offers a gentle hug."],
+			sassy: ["The Butler offers a firm but loving hug."],
 			chaotic: ["Hug deployed."],
 			tired: ["Hug. Breathe."],
 		},
@@ -588,7 +735,7 @@ function scheduleCurfewCheck() {
 						noticeText += `\n\n*(Exemption granted: ${exemptions.join(", ")} has earned late-night reading privileges due to stellar behavior. Everyone else: lights out!)*`;
 					}
 
-					const embed = maidEmbed(
+					const embed = butlerEmbed(
 						"🕰 Curfew Notice",
 						noticeText,
 						"#2b2d42"
@@ -679,12 +826,12 @@ const DAY_CHOICES = [
 
 const COMMANDS = [
 	new SlashCommandBuilder()
-		.setName("maid")
-		.setDescription("Maid management commands.")
+		.setName("butler")
+		.setDescription("Butler management commands.")
 		.addSubcommand((subcommand) =>
 			subcommand
 				.setName("announce")
-				.setDescription("Send a maid announcement.")
+				.setDescription("Send a butler announcement.")
 				.addStringOption((option) =>
 					option.setName("text").setDescription("Announcement text.").setRequired(true)
 				)
@@ -692,7 +839,7 @@ const COMMANDS = [
 		.addSubcommand((subcommand) =>
 			subcommand
 				.setName("mode")
-				.setDescription("Set the maid mode.")
+				.setDescription("Set the butler mode.")
 				.addStringOption((option) =>
 					option
 						.setName("mode")
@@ -765,7 +912,7 @@ const COMMANDS = [
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("testwelcome")
-		.setDescription("Preview the Jwett Estates maid greeting and Open the Door button.")
+		.setDescription("Preview the Jwett Estates butler greeting and Open the Door button.")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("User to simulate welcoming.").setRequired(false)
 		)
@@ -990,7 +1137,7 @@ const COMMANDS = [
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("whoami")
-		.setDescription("Show how the maid addresses you.")
+		.setDescription("Show how the butler addresses you.")
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("help")
@@ -1050,14 +1197,14 @@ const COMMANDS = [
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("tea")
-		.setDescription("The maid prepares a customized tea cart with interactive selections.")
+		.setDescription("The butler prepares a customized tea cart with interactive selections.")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("Serve tea to someone else.").setRequired(false)
 		)
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("snack")
-		.setDescription("The maid presents the manor pantry snack selection.")
+		.setDescription("The butler presents the manor pantry snack selection.")
 		.addUserOption((option) =>
 			option.setName("user").setDescription("Serve a snack to someone else.").setRequired(false)
 		)
@@ -1068,9 +1215,9 @@ const COMMANDS = [
 		.toJSON(),
 	new SlashCommandBuilder()
 		.setName("bell")
-		.setDescription("Ring the silver service bell for the maid.")
+		.setDescription("Ring the silver service bell for the butler.")
 		.addStringOption((option) =>
-			option.setName("request").setDescription("What do you require from the maid?").setRequired(false)
+			option.setName("request").setDescription("What do you require from the butler?").setRequired(false)
 		)
 		.toJSON(),
 	new SlashCommandBuilder()
@@ -1119,7 +1266,7 @@ const COMMANDS = [
 	...buildJwettMomentSlashCommands(),
 	new SlashCommandBuilder()
 		.setName("tidy")
-		.setDescription("The maid reports on the house.")
+		.setDescription("The butler reports on the house.")
 		.toJSON(),
 	new ContextMenuCommandBuilder()
 		.setName("Serve Drink")
@@ -1166,6 +1313,7 @@ client.once("ready", async () => {
 	scheduleReminderSweep();
 	scheduleCurfewCheck();
 	scheduleEstateTendingCheck();
+	await flushKarleeEvents();
 });
 
 client.on("guildMemberAdd", async (member) => {
@@ -1231,8 +1379,8 @@ client.on("messageCreate", async (message) => {
 
 	const isMentioned = message.mentions.has(client.user);
 
-	// The maid will NEVER send unsolicited text replies into chat or disturb active roleplay.
-	// Text replies trigger ONLY if a member explicitly @mentions the maid bot directly!
+	// The butler will NEVER send unsolicited text replies into chat or disturb active roleplay.
+	// Text replies trigger ONLY if a member explicitly @mentions the butler bot directly!
 	if (isMentioned) {
 		if (/\b(tired|sleepy)\b/i.test(message.content)) {
 			message.channel.send(choose([
@@ -1296,7 +1444,7 @@ client.on("interactionCreate", async (interaction) => {
 			if (elapsed < cooldownMs) {
 				const minutesLeft = Math.ceil((cooldownMs - elapsed) / (60 * 1000));
 				await interaction.reply({
-					content: `⏳ You have already worked recently, ${formatUserDisplay(member, guildState)}. The maid insists you rest for **${minutesLeft} more minute(s)** before taking on another chore.`,
+					content: `⏳ You have already worked recently, ${formatUserDisplay(member, guildState)}. The butler insists you rest for **${minutesLeft} more minute(s)** before taking on another chore.`,
 					ephemeral: true,
 				});
 				return;
@@ -1324,7 +1472,7 @@ client.on("interactionCreate", async (interaction) => {
 				color = "#a6e3a1";
 				choreDescription = `**${member.displayName}** tackled **${choreName}** and rolled a **Natural 20**!\n\n` +
 					`Every surface shines like polished obsidian, and every tome is aligned to the millimeter. ` +
-					`The maid offers a rare, dignified nod of profound satisfaction.\n\n` +
+					`The butler offers a rare, dignified nod of profound satisfaction.\n\n` +
 					`🎁 **+2 Favor Points** (Total: **${guildState.favor[userId]}**)`;
 			} else if (roll >= 10) {
 				guildState.favor[userId] = currentFavor + 1;
@@ -1337,7 +1485,7 @@ client.on("interactionCreate", async (interaction) => {
 				title = "⚠️ Mediocre Effort";
 				color = "#f9e2af";
 				choreDescription = `**${member.displayName}** attempted **${choreName}** (Effort Roll: **${roll}/20**).\n\n` +
-					`Corners were cut, and smudges were left behind. The maid inspects with a white glove and sighs dramatically.\n\n` +
+					`Corners were cut, and smudges were left behind. The Head Butler inspects with a white glove and sighs with quiet disappointment.\n\n` +
 					`*"I will have to go over this myself later. No favor earned today."* (Total: **${currentFavor}**)`;
 			} else {
 				guildState.favor[userId] = currentFavor - 1;
@@ -1345,12 +1493,12 @@ client.on("interactionCreate", async (interaction) => {
 				color = "#f38ba8";
 				choreDescription = `**${member.displayName}** attempted **${choreName}** and rolled a **Natural 1**!\n\n` +
 					`Disaster! You tripped over a throw rug, knocking an antique porcelain heirloom to the stone floor in a chorus of shattered shards! ` +
-					`The maid closes her eyes and breathes deeply to keep her composure.\n\n` +
+					`The Head Butler closes their eyes and breathes deeply to keep their composure.\n\n` +
 					`📉 **-1 Favor Point** (Total: **${guildState.favor[userId]}**)`;
 			}
 
 			scheduleSave();
-			const embed = maidEmbed(title, choreDescription, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, choreDescription, guildState.nightMode ? "#2b2d42" : color);
 			await interaction.reply({ embeds: [embed] });
 			return;
 		}
@@ -1374,10 +1522,10 @@ client.on("interactionCreate", async (interaction) => {
 
 			try {
 				await targetMember.roles.add(visitorRoleId);
-				const welcomeResponse = maidEmbed(
+				const welcomeResponse = butlerEmbed(
 					"🗝️ Estate Doors Opened",
 					`*The heavy brass handles turn with a satisfying click, and the double oak doors swing open into the warm, chandelier-lit foyer of Jwett Estates.*\n\n` +
-					`The maid curtsies deeply before <@${interaction.user.id}>.\n\n` +
+					`The Head Butler bows deeply before <@${interaction.user.id}>.\n\n` +
 					`*"Welcome inside Jwett Estates, dear guest. You have been granted the **Visitor** role. Please make yourself at home, mind the freshly polished floors, and ring the service bell if you require tea."*`,
 					guildState.nightMode ? "#2b2d42" : "#a6e3a1"
 				);
@@ -1385,7 +1533,7 @@ client.on("interactionCreate", async (interaction) => {
 			} catch (err) {
 				console.error("Failed to assign visitor role:", err);
 				await interaction.reply({
-					content: `⚠️ The maid attempted to grant your Visitor key, but encountered a permissions issue. Please ask the Head of Household to ensure the bot's role is positioned **above** the Visitor role in **Server Settings > Roles** and that the bot has the **Manage Roles** permission.`,
+					content: `⚠️ The butler attempted to grant your Visitor key, but encountered a permissions issue. Please ask the Head of Household to ensure the bot's role is positioned **above** the Visitor role in **Server Settings > Roles** and that the bot has the **Manage Roles** permission.`,
 					ephemeral: true,
 				});
 			}
@@ -1420,29 +1568,29 @@ client.on("interactionCreate", async (interaction) => {
 				if (isKid || targetFavor >= 10) {
 					title = "🍫 Gourmet Hot Chocolate";
 					color = "#a6e3a1";
-					description = `The maid brings a rich, steaming mug of gourmet hot cocoa for <@${targetId}>, gently dropping in double marshmallows.\n\n` +
+					description = `The butler brings a rich, steaming mug of gourmet hot cocoa for <@${targetId}>, gently dropping in double marshmallows.\n\n` +
 						`*"A special indulgence for our cherished household member. Sip slowly before it cools, dear."*`;
 				} else {
 					title = "☕ Bitter Lemon Water";
 					color = "#f9e2af";
-					description = `The maid eyes <@${targetId}> and sets down a cup of plain warm water with a lemon rind instead.\n\n` +
+					description = `The butler eyes <@${targetId}> and sets down a cup of plain warm water with a lemon rind instead.\n\n` +
 						`*"Gourmet hot cocoa is reserved for well-behaved children and residents of high favor. Earn your standing first."*`;
 				}
 			} else if (choice === "chamomile") {
 				title = "🌼 Chamomile & Lavender Honey";
-				description = `The maid sets down a delicate porcelain teacup of chamomile infused with sweet lavender honey before <@${targetId}>.\n\n` +
+				description = `The butler sets down a delicate porcelain teacup of chamomile infused with sweet lavender honey before <@${targetId}>.\n\n` +
 					`*"Breathe in the floral steam. The household is quiet, and you are safe to rest."*`;
 			} else if (choice === "earlgrey") {
 				title = "☕ Black Earl Grey";
-				description = `The maid serves a brisk, steaming cup of classic black Earl Grey with bergamot for <@${targetId}>.\n\n` +
+				description = `The butler serves a brisk, steaming cup of classic black Earl Grey with bergamot for <@${targetId}>.\n\n` +
 					`*"Strong, sensible, and clear. Straighten your posture and drink up."*`;
 			} else if (choice === "matcha") {
 				title = "🍵 Ceremonial Matcha Latte";
-				description = `The maid whisks a vibrant green ceremonial matcha with frothed oat milk and a leaf design for <@${targetId}>.\n\n` +
+				description = `The butler whisks a vibrant green ceremonial matcha with frothed oat milk and a leaf design for <@${targetId}>.\n\n` +
 					`*"Mindful sips. Discipline and tranquility go hand in hand."*`;
 			} else if (choice === "peppermint") {
 				title = "🌿 Garden Peppermint Herbal";
-				description = `The maid pours a soothing infusion of fresh crushed peppermint leaves for <@${targetId}>.\n\n` +
+				description = `The butler pours a soothing infusion of fresh crushed peppermint leaves for <@${targetId}>.\n\n` +
 					`*"Crisp and restorative. It clears the thoughts and settles the spirit."*`;
 			}
 
@@ -1455,7 +1603,7 @@ client.on("interactionCreate", async (interaction) => {
 				scheduleSave();
 			}
 
-			const embed = maidEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
 			await interaction.update({ embeds: [embed], components: [] });
 			return;
 		}
@@ -1482,40 +1630,40 @@ client.on("interactionCreate", async (interaction) => {
 			if (choice === "cookies") {
 				if (isKid || targetFavor >= 5) {
 					title = "🍪 Fresh Warm Cookies";
-					description = `The maid brings a warm ceramic plate with fresh chocolate chip cookies, gooey in the center, for <@${targetId}>.\n\n` +
+					description = `The butler brings a warm ceramic plate with fresh chocolate chip cookies, gooey in the center, for <@${targetId}>.\n\n` +
 						`*"Fresh out of the oven. Only two, dear—do not spoil your dinner."*`;
 				} else {
 					title = "🍘 Dry Saltine Cracker";
 					color = "#f9e2af";
-					description = `The maid sets down a single dry saltine cracker for <@${targetId}>.\n\n` +
+					description = `The butler sets down a single dry saltine cracker for <@${targetId}>.\n\n` +
 						`*"Fresh cookies are for residents who obey household rules. Complete your chores if you wish for sweets."*`;
 				}
 			} else if (choice === "scones") {
 				title = "🧁 Warm Scones & Clotted Cream";
-				description = `The maid presents warm golden scones with clotted Devon cream and homemade strawberry jam for <@${targetId}>.\n\n` +
+				description = `The butler presents warm golden scones with clotted Devon cream and homemade strawberry jam for <@${targetId}>.\n\n` +
 					`*"Proper afternoon tea etiquette: cream first or jam first, do not cause an argument."*`;
 			} else if (choice === "fruit") {
 				title = "🍇 Chilled Fruit Plate";
-				description = `The maid brings a crystal plate of chilled blackberries, sliced honeydew, and crisp seedless grapes for <@${targetId}>.\n\n` +
+				description = `The butler brings a crystal plate of chilled blackberries, sliced honeydew, and crisp seedless grapes for <@${targetId}>.\n\n` +
 					`*"Hydrating, refreshing, and entirely respectable."*`;
 			} else if (choice === "sandwiches") {
 				title = "🥪 Cucumber Tea Sandwiches";
-				description = `The maid presents paper-thin cucumber sandwiches on crustless white bread with herbed dill butter for <@${targetId}>.\n\n` +
+				description = `The butler presents paper-thin cucumber sandwiches on crustless white bread with herbed dill butter for <@${targetId}>.\n\n` +
 					`*"Dainty and crisp. A quintessential afternoon snack."*`;
 			} else if (choice === "macarons") {
 				if (targetFavor >= 10) {
 					title = "🍬 French Pastel Macarons";
 					color = "#a6e3a1";
-					description = `The maid unboxes a delicate assortment of pistachio, raspberry, and vanilla macarons for <@${targetId}>.\n\n` +
+					description = `The butler unboxes a delicate assortment of pistachio, raspberry, and vanilla macarons for <@${targetId}>.\n\n` +
 						`*"A rare luxury for our most cherished resident. Enjoy every bite."*`;
 				} else {
 					title = "🍞 Crust of Bread";
 					color = "#f9e2af";
-					description = `The maid side-eyes <@${targetId}>. *"Macarons are fragile and reserved for our highest-standing members. You may have a slice of yesterday's toast instead."*`;
+					description = `The butler side-eyes <@${targetId}>. *"Macarons are fragile and reserved for our highest-standing members. You may have a slice of yesterday's toast instead."*`;
 				}
 			}
 
-			const embed = maidEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
 			await interaction.update({ embeds: [embed], components: [] });
 			return;
 		}
@@ -1534,13 +1682,13 @@ client.on("interactionCreate", async (interaction) => {
 			const drink = drinkMap[choice] || drinkMap.drink_tea;
 
 			await interaction.update({
-				content: `✅ The maid has delivered **${drink.name}** to <@${targetId}>.`,
+				content: `✅ The butler has delivered **${drink.name}** to <@${targetId}>.`,
 				components: [],
 			});
 
-			const publicEmbed = maidEmbed(
+			const publicEmbed = butlerEmbed(
 				`${drink.emoji} Refreshment Delivered`,
-				`*The maid glides into the room bearing a polished silver tray with **${drink.name}** (${drink.desc}) for <@${targetId}>.*\n\n` +
+				`*The butler glides into the room bearing a polished silver tray with **${drink.name}** (${drink.desc}) for <@${targetId}>.*\n\n` +
 				`*"Compliments of <@${interaction.user.id}>, dear. Sit comfortably and enjoy."*`,
 				guildState.nightMode ? "#2b2d42" : "#f5c2e7"
 			);
@@ -1557,7 +1705,7 @@ client.on("interactionCreate", async (interaction) => {
 		if (interaction.commandName === "Serve Drink") {
 			const menu = new StringSelectMenuBuilder()
 				.setCustomId(`serve_drink:${targetUser.id}`)
-				.setPlaceholder("Choose a beverage to send via the maid...")
+				.setPlaceholder("Choose a beverage to send via the butler...")
 				.addOptions(
 					{ label: "English Afternoon Tea", value: "drink_tea", description: "Steaming hot with milk and honey", emoji: "🫖" },
 					{ label: "Gourmet Hot Cocoa", value: "drink_cocoa", description: "Topped with whipped cream and sprinkles", emoji: "🍫" },
@@ -1568,7 +1716,7 @@ client.on("interactionCreate", async (interaction) => {
 				);
 			const row = new ActionRowBuilder().addComponents(menu);
 			await interaction.reply({
-				content: `Select a refreshment to have the maid deliver to **${targetMember ? targetMember.displayName : targetUser.username}**:`,
+				content: `Select a refreshment to have the butler deliver to **${targetMember ? targetMember.displayName : targetUser.username}**:`,
 				components: [row],
 				ephemeral: true,
 			});
@@ -1616,7 +1764,7 @@ client.on("interactionCreate", async (interaction) => {
 	const command = interaction.commandName;
 	const member = interaction.member;
 
-	if (command === "maid") {
+	if (command === "butler") {
 		const group = interaction.options.getSubcommandGroup(false);
 		const sub = interaction.options.getSubcommand();
 		if (group === "status") {
@@ -1637,7 +1785,7 @@ client.on("interactionCreate", async (interaction) => {
 			const channelId = guildState.announceChannelId || interaction.channelId;
 			const channel = await client.channels.fetch(channelId);
 			if (channel) {
-				await channel.send(`\ud83d\udce3 Maid Announcement: ${text}`);
+				await channel.send(`\ud83d\udce3 Butler Announcement: ${text}`);
 			}
 			await interaction.reply("Announcement sent.");
 			return;
@@ -2120,7 +2268,7 @@ client.on("interactionCreate", async (interaction) => {
 		const roleType = getFamilyType(member);
 		const favor = guildState.favor[member.id] || 0;
 		const tier = getFavorTier(favor, member, guildState);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"🪞 Manor Identity",
 			`**Addressed As:** ${title}\n` +
 			`**Household Role:** ${roleType.toUpperCase()}\n` +
@@ -2147,7 +2295,7 @@ client.on("interactionCreate", async (interaction) => {
 		guildState.favor[targetMember.id] = (guildState.favor[targetMember.id] || 0) + 5;
 		scheduleSave();
 		const tier = getFavorTier(guildState.favor[targetMember.id], targetMember, guildState);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"🍪 Good Behavior Acknowledged",
 			`${targetMember.displayName} has been rewarded 5 favor points.\n` +
 			`Current favor: **${guildState.favor[targetMember.id]}** (${tier.title})`
@@ -2172,7 +2320,7 @@ client.on("interactionCreate", async (interaction) => {
 		guildState.favor[targetMember.id] = (guildState.favor[targetMember.id] || 0) - 5;
 		scheduleSave();
 		const tier = getFavorTier(guildState.favor[targetMember.id], targetMember, guildState);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"📉 Privileges Reduced",
 			`${targetMember.displayName} has lost 5 favor points.\n` +
 			`Current favor: **${guildState.favor[targetMember.id]}** (${tier.title})`,
@@ -2186,7 +2334,7 @@ client.on("interactionCreate", async (interaction) => {
 		const targetMember = interaction.options.getMember("user") || interaction.member;
 		const favor = guildState.favor[targetMember.id] || 0;
 		const tier = getFavorTier(favor, targetMember, guildState);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			`📊 Favor Ledger: ${targetMember.displayName}`,
 			`**Standing:** ${tier.title}\n` +
 			`**Current Favor:** **${favor}** points\n\n` +
@@ -2203,7 +2351,7 @@ client.on("interactionCreate", async (interaction) => {
 			? `<@${favorEntries[favorEntries.length - 1][0]}> (${favorEntries[favorEntries.length - 1][1]} favor - ${getFavorTier(favorEntries[favorEntries.length - 1][1], favorEntries[favorEntries.length - 1][0], guildState).title})`
 			: "None yet";
 		const unresolvedIncidents = (guildState.incidents || []).filter(i => !i.resolved).length;
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"🏠 Household Status & Standings",
 			`**🌙 Night Mode:** ${guildState.nightMode ? "On" : "Off"}\n` +
 			`**🕰 Curfew:** ${guildState.curfew}\n` +
@@ -2226,7 +2374,7 @@ client.on("interactionCreate", async (interaction) => {
 		guildState.favor[interaction.user.id] = (guildState.favor[interaction.user.id] || 0) + 1;
 		scheduleSave();
 		const tier = getFavorTier(guildState.favor[interaction.user.id]);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"✅ Attendance Noted",
 			`Daily check-in complete. You received 1 favor point.\nCurrent favor: **${guildState.favor[interaction.user.id]}** (${tier.title})`
 		);
@@ -2243,7 +2391,7 @@ client.on("interactionCreate", async (interaction) => {
 			return;
 		}
 		const topic = interaction.options.getString("topic") || "General household matters";
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"🏠 Family Meeting Called",
 			`**Topic:** ${topic}\n\nAttendance required by all household members.`,
 			"#ffd700"
@@ -2266,7 +2414,7 @@ client.on("interactionCreate", async (interaction) => {
 		const targetMember = interaction.options.getMember("user") || interaction.member;
 		const favor = guildState.favor[targetMember.id] || 0;
 		if (favor <= -10) {
-			const embed = maidEmbed(
+			const embed = butlerEmbed(
 				"💧 Lukewarm Tap Water - In the Doghouse",
 				`${targetMember.displayName} has **${favor}** favor points.\n\n` +
 				`*"You have brought disrepute to the household and tested my patience. You have not earned fine tea today. Assist with chores and behave before asking for luxuries."*`,
@@ -2287,9 +2435,9 @@ client.on("interactionCreate", async (interaction) => {
 				{ label: "Gourmet Hot Chocolate", value: "cocoa", description: "Rich cocoa with marshmallows (Kids or Favor 10+).", emoji: "🍫" },
 			);
 		const row = new ActionRowBuilder().addComponents(menu);
-		const embed = maidEmbed(
-			"🫖 The Maid's Afternoon Tea Cart",
-			`The maid wheels in the mahogany tea cart for **${targetMember.displayName}**.\n` +
+		const embed = butlerEmbed(
+			"🫖 The Butler's Afternoon Tea Cart",
+			`The butler wheels in the mahogany tea cart for **${targetMember.displayName}**.\n` +
 			`Please choose a blend from the tea cart below:`,
 			guildState.nightMode ? "#2b2d42" : "#f5c2e7"
 		);
@@ -2301,7 +2449,7 @@ client.on("interactionCreate", async (interaction) => {
 		const targetMember = interaction.options.getMember("user") || interaction.member;
 		const favor = guildState.favor[targetMember.id] || 0;
 		if (favor <= -10) {
-			const embed = maidEmbed(
+			const embed = butlerEmbed(
 				"🍞 Stale Bread Crusts - In the Doghouse",
 				`${targetMember.displayName} has **${favor}** favor points.\n\n` +
 				`*"A dried heel of yesterday's loaf. Those who sow chaos in the house do not receive pastries. Go do some chores."*`,
@@ -2322,9 +2470,9 @@ client.on("interactionCreate", async (interaction) => {
 				{ label: "French Pastel Macarons", value: "macarons", description: "Delicate almond confections (Favor 10+).", emoji: "🍬" },
 			);
 		const row = new ActionRowBuilder().addComponents(menu);
-		const embed = maidEmbed(
-			"🧺 The Maid's Pantry Selection",
-			`The maid opens the manor pantry for **${targetMember.displayName}**.\n` +
+		const embed = butlerEmbed(
+			"🧺 The Butler's Pantry Selection",
+			`The butler opens the manor pantry for **${targetMember.displayName}**.\n` +
 			`Select a refreshment from the list below:`,
 			guildState.nightMode ? "#2b2d42" : "#f5c2e7"
 		);
@@ -2339,9 +2487,9 @@ client.on("interactionCreate", async (interaction) => {
 			new ButtonBuilder().setCustomId("chore_garden").setLabel("Tend Conservatory").setEmoji("🌿").setStyle(ButtonStyle.Success),
 			new ButtonBuilder().setCustomId("chore_linen").setLabel("Fold Linens").setEmoji("🧺").setStyle(ButtonStyle.Primary)
 		);
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"📋 The Manor Chore Board",
-			`The household requires upkeep. Select a duty below to assist the maid and earn favor points.\n\n` +
+			`The household requires upkeep. Select a duty below to assist the butler and earn favor points.\n\n` +
 			`*Warning: Skill rolls determine your results! Perfect effort is rewarded, but clumsy mishaps will damage heirlooms.*`,
 			guildState.nightMode ? "#2b2d42" : "#94e2d5"
 		);
@@ -2357,17 +2505,17 @@ client.on("interactionCreate", async (interaction) => {
 		let greeting = "";
 
 		if (member.id === MOTHER_ID) {
-			greeting = "The sterling bell chimes with supreme matriarchal authority. The maid appears almost instantaneously, bowing low in heartfelt devotion.\n\n*'At your command, Mother Jwett. How may the estate and household attend to your wishes?'* 👑✨";
+			greeting = "The sterling bell chimes with supreme matriarchal authority. The butler appears almost instantaneously, bowing low in heartfelt devotion.\n\n*'At your command, Mother Jwett. How may the estate and household attend to your wishes?'* 👑✨";
 		} else if (isHeadOfHousehold(member)) {
-			greeting = "The sterling bell chimes with solemn authority. The maid appears almost instantaneously, offering a deep, respectful curtsey.\n\n*'At your command, Head of Household. How may the estate attend to your wishes?'*";
+			greeting = "The sterling bell chimes with solemn authority. The Head Butler appears almost instantaneously, offering a deep, respectful bow.\n\n*'At your command, Head of Household. How may the estate attend to your wishes?'*";
 		} else if (tier.level === "golden") {
-			greeting = "The bell tinkles in a bright, musical chime. The maid enters with an affectionate smile, carrying a clean cloth.\n\n*'A pleasure, dear child. What may I fetch or prepare for our most exemplary household member?'*";
+			greeting = "The bell tinkles in a bright, musical chime. The butler enters with an affectionate smile, carrying a clean cloth.\n\n*'A pleasure, dear child. What may I fetch or prepare for our most exemplary household member?'*";
 		} else if (tier.level === "doghouse") {
-			greeting = "The bell jangles noisily. The maid steps into the archway with arms crossed and eyes narrowed.\n\n*'Ring that bell again with dirty hands and see what happens. What do you want, scullery delinquent? Speak quickly before I find you another scrubbing brush.'*";
+			greeting = "The bell jangles noisily. The Head Butler steps into the archway with arms crossed and eyes narrowed.\n\n*'Ring that bell again with dirty hands and see what happens. What do you want, estate delinquent? Speak quickly before I find you another polishing cloth.'*";
 		} else if (roleType === "kid") {
-			greeting = "The bell rings three times in rapid succession. The maid strides in with her hands planted firmly on her apron.\n\n*'Yes, young one? What has been spilled, misplaced, or broken this time?'*";
+			greeting = "The bell rings three times in rapid succession. The Head Butler strides in with hands clasped behind their back.\n\n*'Yes, young one? What has been spilled, misplaced, or broken this time?'*";
 		} else {
-			greeting = "The silver bell echoes through the hall. The maid appears with poised posture and a polite bow.\n\n*'You rang? How may I be of service to you today?'*";
+			greeting = "The silver bell echoes through the hall. The butler appears with poised posture and a polite bow.\n\n*'You rang? How may I be of service to you today?'*";
 		}
 
 		let fullResponse = greeting;
@@ -2380,7 +2528,7 @@ client.on("interactionCreate", async (interaction) => {
 			}
 		}
 
-		const embed = maidEmbed("🛎️ The Service Bell", fullResponse, guildState.nightMode ? "#2b2d42" : "#ffd700");
+		const embed = butlerEmbed("🛎️ The Service Bell", fullResponse, guildState.nightMode ? "#2b2d42" : "#ffd700");
 		await interaction.reply({ embeds: [embed] });
 		return;
 	}
@@ -2417,12 +2565,12 @@ client.on("interactionCreate", async (interaction) => {
 			guildState.incidents.push(incidentObj);
 			scheduleSave();
 
-			const embed = maidEmbed(
+			const embed = butlerEmbed(
 				`📜 Manor Incident Report #${incidentId}`,
 				`**Accused:** <@${targetUser.id}>\n` +
 				`**Reported by:** <@${interaction.user.id}>\n` +
 				`**Infraction:** *"${infraction}"*\n\n` +
-				`**Housekeeper's Ledger Note:**\n*"${commentary}"*`,
+				`**Head Butler's Ledger Note:**\n*"${commentary}"*`,
 				"#e76f51"
 			);
 			await interaction.reply({ embeds: [embed] });
@@ -2456,7 +2604,7 @@ client.on("interactionCreate", async (interaction) => {
 				const status = i.resolved ? `✅ Resolved (${i.verdict})` : "⚠️ Pending Head of Household Review";
 				return `**#${i.id}** — <@${i.targetId}>: *"${i.infraction}"*\n   ↳ ${status}`;
 			});
-			const embed = maidEmbed(
+			const embed = butlerEmbed(
 				"📜 Manor Incident Ledger",
 				lines.join("\n\n"),
 				"#2b2d42"
@@ -2509,7 +2657,7 @@ client.on("interactionCreate", async (interaction) => {
 			incident.resolvedAt = new Date().toISOString();
 			scheduleSave();
 
-			const embed = maidEmbed(
+			const embed = butlerEmbed(
 				`⚖️ Incident #${id} Formally Resolved`,
 				`**Accused:** <@${incident.targetId}>\n` +
 				`**Original Infraction:** *"${incident.infraction}"*\n\n` +
@@ -2523,7 +2671,7 @@ client.on("interactionCreate", async (interaction) => {
 	}
 
 	if (command === "tidy") {
-		const embed = maidEmbed(
+		const embed = butlerEmbed(
 			"🧹 House Report",
 			choose([
 				"The house sparkles. Please do not undo my work.",
@@ -2568,7 +2716,7 @@ client.on("interactionCreate", async (interaction) => {
 		const emoji = emojiMap[command] || "🤍";
 		const title = `${emoji} ${command.charAt(0).toUpperCase() + command.slice(1)}`;
 		
-		const embed = maidEmbed(title, reply, guildState.nightMode ? "#2b2d42" : undefined);
+		const embed = butlerEmbed(title, reply, guildState.nightMode ? "#2b2d42" : undefined);
 		await interaction.reply({ embeds: [embed] });
 		return;
 	}

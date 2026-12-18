@@ -1,6 +1,6 @@
-# 🎀 Maid Bot — Cozy Manor & Roleplay Discord Bot
+# 🎩 Jwett Family Estates — Head Butler Discord Bot
 
-A Discord maid bot designed for roleplay, cozy manor aesthetics, and household management without chat spam.
+A Discord Head Butler bot for Jwett Family Estates, with polished manor service, estate roleplay, household management, and no unsolicited chat spam.
 
 ---
 
@@ -8,8 +8,8 @@ A Discord maid bot designed for roleplay, cozy manor aesthetics, and household m
 
 ### 1. 🛡️ Zero-Spam Guarantee & Anti-Spam Protection
 - **No Unsolicited Silence Spam:** The old 30-minute quiet check (`"Am I dismissed, or are we ignoring each other?"`, `"The halls are quiet"`) is permanently disabled!
-- **Zero Chat Disruption:** The maid **NEVER** sends uninvited text messages into chat during roleplay.
-- **Explicit Mentions Only:** Text replies trigger **only** when a member explicitly `@mentions` the maid directly.
+- **Zero Chat Disruption:** The butler **NEVER** sends uninvited text messages into chat during roleplay.
+- **Explicit Mentions Only:** Text replies trigger **only** when a member explicitly `@mentions` the butler directly.
 - **Subtle Emoji Reactions:** Everyday words (`tired`, `sleepy`, `hungry`, `bored`, `dirty`, `food`) receive organic emoji reactions (🍵, 💤, 🍪, 🧹, 🍽️) rather than unsolicited text messages.
 - **Drama De-escalation:** Conflict keywords (`drama`, `fight`, `argue`) trigger gentle calming reminders with a 10-minute cooldown.
 
@@ -80,14 +80,14 @@ Turn your server into an interactive family RP experience where members perform 
   - 🌟 **Golden Child (20+ Favor):** Curfew callout immunity, secret gourmet treats, priority attention.
   - ✨ **Favored Resident (10+ Favor):** Unlocks fresh pastries and afternoon tea treats.
   - ☕ **In Good Standing (0–9 Favor):** Standard courteous household accommodations.
-  - ⚠️ **On Thin Ice (-1 to -9 Favor):** Under close maid scrutiny.
+  - ⚠️ **On Thin Ice (-1 to -9 Favor):** Under close butler scrutiny.
   - 🪣 **In the Doghouse (-10 or less Favor):** Refused luxury teas (served lukewarm tap water or stale bread crusts) until chores are completed.
 - **/favor `[user]`:** Check your or another member's favor points and unlocked privileges.
 - **/whoami:** View your household role, custom title, and favor standing tier.
 - **/household:** View full manor standings, curfew status, active reminders, and pending incident reports.
 
 ### 6. 📜 Manor Incident Ledger
-- **/incident record `user` `infraction`:** Log a household incident (e.g. `"Left wet umbrella on antique chaise"`). The maid records it with formal commentary in the ledger and announces it.
+- **/incident record `user` `infraction`:** Log a household incident (e.g. `"Left wet umbrella on antique chaise"`). The butler records it with formal commentary in the ledger and announces it.
 - **/incident log `[user]`:** Review recent manor infractions and their current review status.
 - **/incident resolve `id` `verdict`:** (*Head of Household only*) Adjudicate incidents:
   - *Pardon* (0 favor penalty)
@@ -97,8 +97,32 @@ Turn your server into an interactive family RP experience where members perform 
 
 ### 7. 🖱️ Discord User Apps (Zero-Typing Roleplay)
 Right-click any member in chat -> **Apps**:
-- **Serve Drink:** Opens an ephemeral menu to choose a beverage (Afternoon Tea, Hot Cocoa, Lemonade, Coffee, Spiced Cider, Ice Water) delivered directly to them by the maid with custom flavor text.
+- **Serve Drink:** Opens an ephemeral menu to choose a beverage (Afternoon Tea, Hot Cocoa, Lemonade, Coffee, Spiced Cider, Ice Water) delivered directly to them by the butler with custom flavor text.
 - **Tuck In:** Fluffs pillows and adjusts blankets for that member with custom role-based narration.
+
+---
+
+## 🏰 Second Life Estate Bridge
+
+The bot also exposes an authenticated HTTP endpoint for Karlee Tower notifications:
+
+```text
+POST https://maid-bot-tuif.onrender.com/api/karlee/event
+```
+
+Second Life scripts send JSON like:
+
+```json
+{
+  "secret": "shared-secret",
+  "system": "security",
+  "title": "Parcel Arrival",
+  "description": "Visitor Name arrived - Visitor",
+  "color": "#89dceb"
+}
+```
+
+Supported `system` values are `security` and `chores`. Events are posted as embeds to the configured tending channel. Set `KARLEE_API_SECRET` to the same value used by `discordSecret` in the Second Life scripts before deploying the bridge.
 
 ---
 
@@ -114,6 +138,10 @@ Right-click any member in chat -> **Apps**:
    DISCORD_TOKEN=your-bot-token
    DISCORD_CLIENT_ID=your-application-id
    DISCORD_GUILD_ID=your-server-id
+
+   # Karlee Second Life bridge (must match the discordSecret in the .lsl scripts)
+   KARLEE_API_SECRET=your-shared-secret
+   KARLEE_DISCORD_CHANNEL_ID=1461354238902014124
    
    # Optional custom role names:
    ROLE_HEAD="Head of Household"

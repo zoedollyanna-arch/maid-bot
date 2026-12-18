@@ -1,7 +1,7 @@
 {
-	"name": "maid-bot",
+	"name": "jwett-estate-butler",
 	"version": "1.0.0",
-	"description": "Cozy family server maid bot",
+	"description": "Jwett Family Estates Head Butler Discord bot",
 	"main": "index.js",
 	"license": "MIT",
 	"scripts": {
