@@ -1,21 +1,22 @@
 const {
 	SlashCommandBuilder,
-	EmbedBuilder,
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	StringSelectMenuBuilder,
 } = require("discord.js");
+const { PALETTE, EstateEmbed } = require("./theme");
+const { CHANNELS } = require("./estate");
 
 // ── Color Palettes for Jwett Moments ♡ ──────────────────────────────────────
 const COLORS = {
-	AFFECTION: 0xf7c6d4, // Baby Pink
-	MOMMY_BABY: 0xf5c2e7, // Soft Blossom Pink
-	BEDTIME: 0xcba6f7, // Lavender Dream
-	FAMILY_LIFE: 0xfab387, // Warm Peach / Apricot
-	COMFORT: 0x89dceb, // Soft Aqua / Sky Blue
-	ESTATE: 0xf9e2af, // Champagne Gold
-	SPECIAL: 0xf6c177, // Warm Golden Honey
+	AFFECTION: PALETTE.BLUSH,
+	MOMMY_BABY: PALETTE.IVORY,
+	BEDTIME: PALETTE.ESPRESSO,
+	FAMILY_LIFE: PALETTE.SUNSET,
+	COMFORT: PALETTE.OCEAN,
+	ESTATE: PALETTE.CHAMPAGNE,
+	SPECIAL: PALETTE.CHAMPAGNE,
 };
 
 // ── Data Helpers & Seed Profiles ────────────────────────────────────────────
@@ -103,7 +104,7 @@ function ensureSeedData(guildState) {
 
 	// Always ensure tending channel is set to the Jwett Estates tending channel
 	if (!guildState.tendingChannelId) {
-		guildState.tendingChannelId = "1461354238902014124";
+		guildState.tendingChannelId = CHANNELS.COURTYARD;
 	}
 	if (!guildState.morningTime) guildState.morningTime = "08:00";
 	if (!guildState.nightTime) guildState.nightTime = "21:00";
@@ -1092,7 +1093,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 			const nightTime = guildState.nightTime || "21:00";
 			const channelId = guildState.tendingChannelId || guildState.welcomeChannelId || guildState.announceChannelId;
 			const channelText = channelId ? `<#${channelId}>` : "Default welcome/announce channel";
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.ESTATE)
 				.setTitle("🕰️ Jwett Estates • Daily Tending Schedule")
 				.setDescription(
@@ -1165,7 +1166,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 				}
 			}
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.AFFECTION)
 				.setTitle(`🎀 ${targetMember?.displayName || targetUser.username}'s Little World`)
 				.setDescription(
@@ -1206,7 +1207,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 
 			scheduleSave();
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.AFFECTION)
 				.setTitle("🌸 Family RP Profile Updated!")
 				.setDescription(
@@ -1261,7 +1262,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 			};
 			scheduleSave();
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.AFFECTION)
 				.setTitle("💕 Family Bond Established!")
 				.setDescription(
@@ -1292,7 +1293,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 				}
 			}
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.FAMILY_LIFE)
 				.setTitle(`🏡 ${targetMember?.displayName || targetUser.username}'s Family Tree`)
 				.setDescription(
@@ -1326,7 +1327,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 				return `**${i + 1}. ${m.title}** (${time})\n${m.description}`;
 			});
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.SPECIAL)
 				.setTitle("📖 Jwett Estates • Family Memory Album ♡")
 				.setDescription(list.join("\n\n"))
@@ -1353,7 +1354,7 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 		const targetProfile = targetMember ? getRpProfile(guildState, targetMember.id) : null;
 		const text = def.starterText(actor, targetMember, targetProfile);
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(def.color)
 			.setTitle(def.banner)
 			.setDescription(text)
@@ -1395,11 +1396,11 @@ async function handleJwettMomentCommand(interaction, guildState, scheduleSave) {
 
 		const text = targetMember ? def.text(actor, targetMember) : def.text(actor);
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(def.color)
-			.setTitle(`Jwett Moments ♡ • ${def.title}`)
+			.setTitle(def.title)
 			.setDescription(text)
-			.setFooter({ text: "Jwett Estates • Made with love ♡" })
+			.setFooter({ text: "Jwett Moments ♡ • Made with love" })
 			.setTimestamp();
 
 		const row = new ActionRowBuilder();
@@ -1464,7 +1465,7 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 			const targetDisplay = princessMember || { id: DAUGHTER_ID, displayName: "Princess Jwett", toString: () => `<@${DAUGHTER_ID}>` };
 			const text = def.starterText(actor, targetDisplay, princessProfile);
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(COLORS.BEDTIME)
 				.setTitle(def.banner)
 				.setDescription(text)
@@ -1555,9 +1556,9 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 		p2.momentsCount = (p2.momentsCount || 0) + 1;
 		scheduleSave();
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(def.color)
-			.setTitle(`✨ ${def.title} — Completed ♡`)
+			.setTitle(`${def.title} — Completed ♡`)
 			.setDescription(replyText)
 			.setFooter({ text: "Jwett Estates • Memory Saved to Album ♡" })
 			.setTimestamp();
@@ -1591,7 +1592,7 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 
 		const text = respObj.narrative(actorMember || { displayName: "Actor" }, targetMember);
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(def.color)
 			.setTitle(def.banner)
 			.setDescription(text)
@@ -1650,9 +1651,9 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 		p1.momentsCount = (p1.momentsCount || 0) + 1;
 		scheduleSave();
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(def.color)
-			.setTitle(`✨ ${def.banner} — Completed ♡`)
+			.setTitle(`${def.banner} — Completed ♡`)
 			.setDescription(finalText)
 			.setFooter({ text: "Jwett Estates • Memory Saved to Album ♡" })
 			.setTimestamp();
@@ -1673,15 +1674,15 @@ async function handleJwettMomentButton(interaction, guildState, scheduleSave) {
 
 // ── Estate Morning & Night Daily Tendings ───────────────────────────────────
 function buildMorningTendingMessage(guildState) {
-	const embed = new EmbedBuilder()
-		.setColor(COLORS.ESTATE) // 0xf9e2af (Warm Morning Gold)
+	const embed = new EstateEmbed()
+		.setColor(COLORS.ESTATE)
 		.setTitle("☀️ Good Morning, Jwett Estates • Estate Breakfast Cart")
 		.setDescription(
-			`*Golden morning sunlight streams through the tall arched windows of Jwett Estates, glistening across freshly polished floors.*\n\n` +
-			`The Head Butler bows deeply before the household with a gleaming silver breakfast cart:\n\n` +
-			`*"Good morning to the beautiful family and guests of Jwett Estates! A glorious new day has dawned.\n` +
-			`Fresh estate coffee and floral teas are steaming, and breakfast has just been prepared in the manor kitchen.\n\n` +
-			`Please choose your morning breakfast plate from the cart below, or send your morning wishes to Mother Jwett & family!"* 🥞☕🍳`
+			`*Sunrise over the Atlantic. The curtains glide open, the palms are swaying, and the whole penthouse turns pink and gold.*\n\n` +
+			`The Head Butler bows before the household with a gleaming breakfast cart:\n\n` +
+			`*"Good morning to the beautiful family and guests of Jwett Estates! A glorious new day has dawned, and some of you are even awake for it.\n` +
+			`Fresh coffee and floral teas are steaming, and breakfast has just come out of the kitchen.\n\n` +
+			`Please choose your morning plate from the cart below, or send your morning wishes to Mother Jwett & family!"* 🥞☕🌴`
 		)
 		.setFooter({ text: "Jwett Estates • Daily Morning Tending • Made with love ♡" })
 		.setTimestamp();
@@ -1779,15 +1780,15 @@ function buildMorningTendingMessage(guildState) {
 }
 
 function buildNightTendingMessage(guildState) {
-	const embed = new EmbedBuilder()
-		.setColor(COLORS.BEDTIME) // 0xcba6f7 (Lavender Twilight)
+	const embed = new EstateEmbed()
+		.setColor(COLORS.BEDTIME)
 		.setTitle("🌙 Good Evening, Jwett Estates • Nightly Turn-Down & Comforts")
 		.setDescription(
-			`*The hearth crackles softly in the drawing room as twilight blankets the manor grounds.*\n\n` +
-			`The grand chandeliers have been dimmed to a warm amber glow. The butler walks the quiet corridors with the evening turn-down cart:\n\n` +
-			`*"Good evening, Madame and household. The estate gates are barred and all is safe for the night.\n\n` +
-			`Before everyone retires to their chambers, please enjoy an evening treat, warm tea, or turn-down service. ` +
-			`May tonight bring you peaceful, untroubled rest."* 🍪🫖🕯️`
+			`*The skyline glitters, the tide rolls in, and the last of the sunset melts into the bay.*\n\n` +
+			`The chandeliers have been dimmed to a warm champagne glow. The butler makes the rounds with the evening turn-down cart:\n\n` +
+			`*"Good evening, Madame and household. The doors are locked and all is safe for the night.\n\n` +
+			`Before everyone retires to their suites, please enjoy an evening treat, warm tea, or turn-down service. ` +
+			`May tonight bring you peaceful, untroubled rest."* 🍪🫖🐚`
 		)
 		.setFooter({ text: "Jwett Estates • Nightly Turn-Down Service • Made with love ♡" })
 		.setTimestamp();
@@ -1907,7 +1908,7 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 		guildState.favor[userId] = currentFavor + item.favor;
 		scheduleSave();
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(COLORS.ESTATE)
 			.setTitle(item.title)
 			.setDescription(item.desc + `\n\n✨ **+${item.favor} Favor Point** (Total: **${guildState.favor[userId]}**)`)
@@ -1956,7 +1957,7 @@ async function handleEstateTendingSelectMenu(interaction, guildState, scheduleSa
 		guildState.favor[userId] = currentFavor + item.favor;
 		scheduleSave();
 
-		const embed = new EmbedBuilder()
+		const embed = new EstateEmbed()
 			.setColor(COLORS.BEDTIME)
 			.setTitle(item.title)
 			.setDescription(item.desc + `\n\n✨ **+${item.favor} Favor Point** (Total: **${guildState.favor[userId]}**)`)

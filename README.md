@@ -32,12 +32,15 @@ Turn your server into an interactive family RP experience where members perform 
 - **🥂 Estate Lifestyle:** `/spa`, `/shopping`, `/familyouting`, `/movie`, `/familymeeting`
 - **🎁 Special Moments:** `/surprise`, `/gift`, `/birthday`, `/celebrate`, `/proudofyou`
 
-#### 👑 Signature Color Palettes:
-- **Baby Pink (`#f7c6d4`):** Affection & Mommy/Baby
-- **Lavender (`#cba6f7`):** Bedtime & Lullabies
-- **Warm Peach (`#fab387`):** Family Life & Dinners
-- **Soft Aqua (`#89dceb`):** Emotional Support & Comfort
-- **Champagne Gold (`#f9e2af`):** Estate Lifestyle & Celebrations
+#### 👑 Miami Penthouse Palette (`theme.js`):
+- **Beverly blush (`#E8B5C8`):** Affection & everyday service
+- **Penthouse ivory (`#F5EADB`):** Mommy & Baby
+- **Espresso (`#795548`):** Bedtime, curfew & night mode
+- **Miami sunset (`#DDA18E`):** Family life, incidents & mishaps
+- **Ocean breeze (`#A8C9C1`):** Comfort & good results
+- **Champagne luxury (`#E6C69C`):** Estate lifestyle, tending & celebrations
+
+Server role and channel IDs live in `estate.js`, so renaming them never breaks the butler.
 
 #### 📜 Character Profiles & Family Ties (`/rp`):
 - **/rp profile `[user]`:** Displays family role, RP mood, favorite comfort item, stage/age, pronouns, family connections, total moments shared, and last recorded memory!

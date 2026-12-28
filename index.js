@@ -3,13 +3,14 @@ const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
 require("dotenv").config();
+const { CHANNELS, FAMILY_ROLES, VISITOR_ROLE_ID, currentChannelId, isFamilyRole } = require("./estate");
 
 // ── Web Service keep-alive & Karlee event bridge ───────────────────────────
 // Render's free tier requires a listening HTTP server or it will kill the
 // process. This server also accepts authenticated Second Life notifications.
 const PORT = process.env.PORT || 3000;
 const KARLEE_EVENT_PATH = "/api/karlee/event";
-const KARLEE_DISCORD_CHANNEL_ID = process.env.KARLEE_DISCORD_CHANNEL_ID || "1461354238902014124";
+const KARLEE_DISCORD_CHANNEL_ID = currentChannelId(process.env.KARLEE_DISCORD_CHANNEL_ID || CHANNELS.COURTYARD);
 const KARLEE_API_SECRET = process.env.KARLEE_API_SECRET || "";
 const KARLEE_MAX_BODY_BYTES = 16 * 1024;
 const pendingKarleeEvents = [];
@@ -27,7 +28,6 @@ const {
 	Routes,
 	SlashCommandBuilder,
 	ChannelType,
-	EmbedBuilder,
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
@@ -49,10 +49,11 @@ const {
 	DAUGHTER_ID,
 	COLORS: RP_COLORS,
 } = require("./jwettMoments");
+const { PALETTE, EstateEmbed, refreshColor } = require("./theme");
 
 const DATA_PATH = path.join(__dirname, "data.json");
-const DEFAULT_WELCOME_CHANNEL_ID = "1461354800833626122";
-const DEFAULT_VISITOR_ROLE_ID = "1573304596170936381";
+const DEFAULT_WELCOME_CHANNEL_ID = CHANNELS.WELCOME;
+const DEFAULT_VISITOR_ROLE_ID = VISITOR_ROLE_ID;
 
 const client = new Client({
 	intents: [
@@ -66,9 +67,9 @@ const client = new Client({
 karleeClient = client;
 
 const KARLEE_SYSTEMS = {
-	security: { emoji: "🛡️", label: "Estate Security", color: "#f9e2af" },
-	chores: { emoji: "♡", label: "Chore Club", color: "#f5c2e7" },
-	estate: { emoji: "🏰", label: "Estate Report", color: "#89dceb" },
+	security: { emoji: "🛡️", label: "Estate Security", color: PALETTE.CHAMPAGNE },
+	chores: { emoji: "♡", label: "Chore Club", color: PALETTE.BLUSH },
+	estate: { emoji: "🏰", label: "Estate Report", color: PALETTE.OCEAN },
 };
 
 function sendJson(res, status, payload) {
@@ -123,7 +124,7 @@ function sanitizeKarleeEvent(payload) {
 	const title = cleanKarleeText(payload.title, 120);
 	if (!system || !title) return null;
 
-	const color = /^#[0-9a-f]{6}$/i.test(payload.color || "") ? payload.color : KARLEE_SYSTEMS[system].color;
+	const color = /^#[0-9a-f]{6}$/i.test(payload.color || "") ? refreshColor(payload.color) : KARLEE_SYSTEMS[system].color;
 	const fields = (Array.isArray(payload.fields) ? payload.fields : [])
 		.slice(0, 5)
 		.map((field) => ({
@@ -320,6 +321,9 @@ function getGuildState(guildId) {
 		};
 	}
 	if (!data.guilds[guildId].welcomeChannelId) data.guilds[guildId].welcomeChannelId = DEFAULT_WELCOME_CHANNEL_ID;
+	for (const key of ["welcomeChannelId", "announceChannelId", "tendingChannelId"]) {
+		if (data.guilds[guildId][key]) data.guilds[guildId][key] = currentChannelId(data.guilds[guildId][key]);
+	}
 	if (!data.guilds[guildId].incidents) data.guilds[guildId].incidents = [];
 	if (!data.guilds[guildId].cooldowns) data.guilds[guildId].cooldowns = {};
 	if (!data.guilds[guildId].favor) data.guilds[guildId].favor = {};
@@ -342,17 +346,17 @@ function getGuildState(guildId) {
 
 function buildWelcomeGreeting(member) {
 	const embed = butlerEmbed(
-		"🚪 Welcome to Jwett Estates",
-		`The grand carriage arrives before the estate gates, and the Jwett Family Estates Head Butler bows warmly in welcome.\n\n` +
-		`*"Good day, and welcome to **Jwett Family Estates**, <@${member.id}>! I am the estate's Head Butler. It is my duty to ensure our halls remain immaculate, the tea is fresh, and all residents and honored guests are attended to with proper service."*\n\n` +
-		`**📜 Household Structure & Estate Roles:**\n` +
-		`• 👑 **Head of Household** — Masters of the estate; directing household affairs, setting curfews, and calling family meetings.\n` +
-		`• 🧸 **Kids** — The young masters and misses; protected by the house, guided with study, tucked in at night, and rewarded with sweets.\n` +
-		`• 🫖 **Siblings** — Cherished family members who keep the manor lively and take part in weekly traditions.\n` +
-		`• 🕊️ **Kin** — Cherished extended family and trusted kin of the estate.\n` +
-		`• 🗝️ **Visitor** — Honored guests and travelers welcomed through our grand entrance!\n\n` +
-		`*"Please press the button below to open the grand double doors and receive your Visitor credentials."*`,
-		"#f5c2e7"
+		"🐚 Welcome Home to Jwett Estates",
+		`*The private elevator opens onto the penthouse. Ocean light spills across the marble, the champagne is already on ice, and the Head Butler bows in welcome.*\n\n` +
+		`*"Good day, and welcome to **Jwett Family Estates**, <@${member.id}>! I am the Head Butler. I keep the marble immaculate, the tea fresh, and this family out of trouble. I succeed at two of the three."*\n\n` +
+		`**🌴 who lives here:**\n` +
+		`• <@&${FAMILY_ROLES.head.id}> — they run the residence, set the curfews and call the family meetings.\n` +
+		`• <@&${FAMILY_ROLES.kid.id}> — spoiled, supervised, tucked in at night and rewarded with sweets.\n` +
+		`• <@&${FAMILY_ROLES.sibling.id}> — they keep the place lively and never miss a family tradition.\n` +
+		`• <@&${FAMILY_ROLES.kin.id}> — cherished extended family, always on the list.\n` +
+		`• <@&${VISITOR_ROLE_ID}> — honored guests, welcomed through the front door.\n\n` +
+		`*"Press the button below and I shall open the doors and hand you your Visitor key."*`,
+		PALETTE.BLUSH
 	);
 
 	const row = new ActionRowBuilder().addComponents(
@@ -371,30 +375,18 @@ function buildWelcomeGreeting(member) {
 }
 
 // Role helper functions
-function hasRole(member, roleName) {
-	return member.roles.cache.some(
-		role => role.name === roleName
-	);
+function hasFamilyRole(member, type) {
+	return member.roles.cache.some(role => isFamilyRole(role, type));
 }
 
 function isHeadOfHousehold(member) {
 	// Server owner always counts as Head of Household
 	if (member.guild.ownerId === member.id) return true;
-	const roleName = process.env.ROLE_HEAD || "Head of Household";
-	return hasRole(member, roleName);
+	return hasFamilyRole(member, "head");
 }
 
 function getFamilyType(member) {
-	const roleHead = process.env.ROLE_HEAD || "Head of Household";
-	const roleKids = process.env.ROLE_KIDS || "Kids";
-	const roleSiblings = process.env.ROLE_SIBLINGS || "Siblings";
-	const roleKin = process.env.ROLE_KIN || "Kin";
-	
-	if (hasRole(member, roleHead)) return "head";
-	if (hasRole(member, roleKids)) return "kid";
-	if (hasRole(member, roleSiblings)) return "sibling";
-	if (hasRole(member, roleKin)) return "kin";
-	return "guest";
+	return Object.keys(FAMILY_ROLES).find(type => hasFamilyRole(member, type)) || "guest";
 }
 
 function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
@@ -475,8 +467,8 @@ function getFavorTier(favor = 0, memberOrId = null, guildState = null) {
 }
 
 // Embed builder utility
-function butlerEmbed(title, description, color = "#f5c2e7") {
-	return new EmbedBuilder()
+function butlerEmbed(title, description, color = PALETTE.BLUSH) {
+	return new EstateEmbed()
 		.setColor(color)
 		.setTitle(title)
 		.setDescription(description)
@@ -774,8 +766,7 @@ function scheduleCurfewCheck() {
 				const channel = await client.channels.fetch(guildState.lastActiveChannelId);
 				if (channel) {
 					const guild = await client.guilds.fetch(guildId);
-					const kidsRoleName = process.env.ROLE_KIDS || "Kids";
-					const kidsRole = guild.roles.cache.find(r => r.name === kidsRoleName);
+					const kidsRole = guild.roles.cache.find(r => isFamilyRole(r, "kid"));
 					const mention = kidsRole ? `<@&${kidsRole.id}>` : "Children";
 					
 					// Curfew exemption for Golden Child / high favor (favor >= 15)
@@ -796,7 +787,7 @@ function scheduleCurfewCheck() {
 					const embed = butlerEmbed(
 						"🕰 Curfew Notice",
 						noticeText,
-						"#2b2d42"
+						PALETTE.ESPRESSO
 					);
 					await channel.send({ embeds: [embed] });
 				}
@@ -1513,7 +1504,7 @@ client.on("interactionCreate", async (interaction) => {
 			const roll = Math.floor(Math.random() * 20) + 1;
 			const currentFavor = guildState.favor[userId] || 0;
 			let title = "";
-			let color = "#f5c2e7";
+			let color = PALETTE.BLUSH;
 			let choreDescription = "";
 
 			const choreNames = {
@@ -1527,7 +1518,7 @@ client.on("interactionCreate", async (interaction) => {
 			if (roll === 20) {
 				guildState.favor[userId] = currentFavor + 2;
 				title = "🌟 Critical Perfection!";
-				color = "#a6e3a1";
+				color = PALETTE.OCEAN;
 				choreDescription = `**${member.displayName}** tackled **${choreName}** and rolled a **Natural 20**!\n\n` +
 					`Every surface shines like polished obsidian, and every tome is aligned to the millimeter. ` +
 					`The butler offers a rare, dignified nod of profound satisfaction.\n\n` +
@@ -1535,20 +1526,20 @@ client.on("interactionCreate", async (interaction) => {
 			} else if (roll >= 10) {
 				guildState.favor[userId] = currentFavor + 1;
 				title = "✅ Chore Completed Splendidly";
-				color = "#94e2d5";
+				color = PALETTE.OCEAN;
 				choreDescription = `**${member.displayName}** attended to **${choreName}** (Effort Roll: **${roll}/20**).\n\n` +
 					`The task is completed to exacting household standards. *"Acceptable work, dear. The estate is more orderly now."*\n\n` +
 					`✨ **+1 Favor Point** (Total: **${guildState.favor[userId]}**)`;
 			} else if (roll >= 2) {
 				title = "⚠️ Mediocre Effort";
-				color = "#f9e2af";
+				color = PALETTE.CHAMPAGNE;
 				choreDescription = `**${member.displayName}** attempted **${choreName}** (Effort Roll: **${roll}/20**).\n\n` +
 					`Corners were cut, and smudges were left behind. The Head Butler inspects with a white glove and sighs with quiet disappointment.\n\n` +
 					`*"I will have to go over this myself later. No favor earned today."* (Total: **${currentFavor}**)`;
 			} else {
 				guildState.favor[userId] = currentFavor - 1;
 				title = "💥 Clumsy Catastrophe!";
-				color = "#f38ba8";
+				color = PALETTE.SUNSET;
 				choreDescription = `**${member.displayName}** attempted **${choreName}** and rolled a **Natural 1**!\n\n` +
 					`Disaster! You tripped over a throw rug, knocking an antique porcelain heirloom to the stone floor in a chorus of shattered shards! ` +
 					`The Head Butler closes their eyes and breathes deeply to keep their composure.\n\n` +
@@ -1556,7 +1547,7 @@ client.on("interactionCreate", async (interaction) => {
 			}
 
 			scheduleSave();
-			const embed = butlerEmbed(title, choreDescription, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, choreDescription, guildState.nightMode ? PALETTE.ESPRESSO : color);
 			await interaction.reply({ embeds: [embed] });
 			return;
 		}
@@ -1582,10 +1573,10 @@ client.on("interactionCreate", async (interaction) => {
 				await targetMember.roles.add(visitorRoleId);
 				const welcomeResponse = butlerEmbed(
 					"🗝️ Estate Doors Opened",
-					`*The heavy brass handles turn with a satisfying click, and the double oak doors swing open into the warm, chandelier-lit foyer of Jwett Estates.*\n\n` +
+					`*The double doors glide open to floor-to-ceiling windows, palm trees below and nothing but ocean beyond.*\n\n` +
 					`The Head Butler bows deeply before <@${interaction.user.id}>.\n\n` +
-					`*"Welcome inside Jwett Estates, dear guest. You have been granted the **Visitor** role. Please make yourself at home, mind the freshly polished floors, and ring the service bell if you require tea."*`,
-					guildState.nightMode ? "#2b2d42" : "#a6e3a1"
+					`*"Welcome inside Jwett Estates, dear guest. The **Visitor** key is yours. Make yourself at home, mind the freshly polished marble, and ring the service bell if you require tea."*`,
+					guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.OCEAN
 				);
 				await interaction.reply({ embeds: [welcomeResponse] });
 			} catch (err) {
@@ -1620,17 +1611,17 @@ client.on("interactionCreate", async (interaction) => {
 			const isKid = getFamilyType(targetMember) === "kid";
 			let title = "🍵 Tea Served";
 			let description = "";
-			let color = "#f5c2e7";
+			let color = PALETTE.BLUSH;
 
 			if (choice === "cocoa") {
 				if (isKid || targetFavor >= 10) {
 					title = "🍫 Gourmet Hot Chocolate";
-					color = "#a6e3a1";
+					color = PALETTE.OCEAN;
 					description = `The butler brings a rich, steaming mug of gourmet hot cocoa for <@${targetId}>, gently dropping in double marshmallows.\n\n` +
 						`*"A special indulgence for our cherished household member. Sip slowly before it cools, dear."*`;
 				} else {
 					title = "☕ Bitter Lemon Water";
-					color = "#f9e2af";
+					color = PALETTE.CHAMPAGNE;
 					description = `The butler eyes <@${targetId}> and sets down a cup of plain warm water with a lemon rind instead.\n\n` +
 						`*"Gourmet hot cocoa is reserved for well-behaved children and residents of high favor. Earn your standing first."*`;
 				}
@@ -1661,7 +1652,7 @@ client.on("interactionCreate", async (interaction) => {
 				scheduleSave();
 			}
 
-			const embed = butlerEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, description, guildState.nightMode ? PALETTE.ESPRESSO : color);
 			await interaction.update({ embeds: [embed], components: [] });
 			return;
 		}
@@ -1683,7 +1674,7 @@ client.on("interactionCreate", async (interaction) => {
 			const isKid = getFamilyType(targetMember) === "kid";
 			let title = "🍪 Pantry Treat";
 			let description = "";
-			let color = "#f5c2e7";
+			let color = PALETTE.BLUSH;
 
 			if (choice === "cookies") {
 				if (isKid || targetFavor >= 5) {
@@ -1692,7 +1683,7 @@ client.on("interactionCreate", async (interaction) => {
 						`*"Fresh out of the oven. Only two, dear—do not spoil your dinner."*`;
 				} else {
 					title = "🍘 Dry Saltine Cracker";
-					color = "#f9e2af";
+					color = PALETTE.CHAMPAGNE;
 					description = `The butler sets down a single dry saltine cracker for <@${targetId}>.\n\n` +
 						`*"Fresh cookies are for residents who obey household rules. Complete your chores if you wish for sweets."*`;
 				}
@@ -1711,17 +1702,17 @@ client.on("interactionCreate", async (interaction) => {
 			} else if (choice === "macarons") {
 				if (targetFavor >= 10) {
 					title = "🍬 French Pastel Macarons";
-					color = "#a6e3a1";
+					color = PALETTE.OCEAN;
 					description = `The butler unboxes a delicate assortment of pistachio, raspberry, and vanilla macarons for <@${targetId}>.\n\n` +
 						`*"A rare luxury for our most cherished resident. Enjoy every bite."*`;
 				} else {
 					title = "🍞 Crust of Bread";
-					color = "#f9e2af";
+					color = PALETTE.CHAMPAGNE;
 					description = `The butler side-eyes <@${targetId}>. *"Macarons are fragile and reserved for our highest-standing members. You may have a slice of yesterday's toast instead."*`;
 				}
 			}
 
-			const embed = butlerEmbed(title, description, guildState.nightMode ? "#2b2d42" : color);
+			const embed = butlerEmbed(title, description, guildState.nightMode ? PALETTE.ESPRESSO : color);
 			await interaction.update({ embeds: [embed], components: [] });
 			return;
 		}
@@ -1748,7 +1739,7 @@ client.on("interactionCreate", async (interaction) => {
 				`${drink.emoji} Refreshment Delivered`,
 				`*The butler glides into the room bearing a polished silver tray with **${drink.name}** (${drink.desc}) for <@${targetId}>.*\n\n` +
 				`*"Compliments of <@${interaction.user.id}>, dear. Sit comfortably and enjoy."*`,
-				guildState.nightMode ? "#2b2d42" : "#f5c2e7"
+				guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.BLUSH
 			);
 			await interaction.channel.send({ embeds: [publicEmbed] });
 			return;
@@ -1790,7 +1781,7 @@ client.on("interactionCreate", async (interaction) => {
 			const targetProfile = getRpProfile(guildState, targetUser.id);
 			const item = targetProfile?.comfortItem || "favorite plush teddy";
 
-			const embed = new EmbedBuilder()
+			const embed = new EstateEmbed()
 				.setColor(RP_COLORS.BEDTIME)
 				.setTitle("🌙 A Little Love Before Dreamland")
 				.setDescription(
@@ -2382,7 +2373,7 @@ client.on("interactionCreate", async (interaction) => {
 			"📉 Privileges Reduced",
 			`${targetMember.displayName} has lost 5 favor points.\n` +
 			`Current favor: **${guildState.favor[targetMember.id]}** (${tier.title})`,
-			"#e56b6f"
+			PALETTE.SUNSET
 		);
 		await interaction.reply({ embeds: [embed] });
 		return;
@@ -2452,16 +2443,10 @@ client.on("interactionCreate", async (interaction) => {
 		const embed = butlerEmbed(
 			"🏠 Family Meeting Called",
 			`**Topic:** ${topic}\n\nAttendance required by all household members.`,
-			"#ffd700"
+			PALETTE.CHAMPAGNE
 		);
-		const roleNames = [
-			process.env.ROLE_HEAD || "Head of Household",
-			process.env.ROLE_KIDS || "Kids",
-			process.env.ROLE_SIBLINGS || "Siblings",
-			process.env.ROLE_KIN || "Kin"
-		];
-		const mentions = roleNames.map(roleName => {
-			const discordRole = interaction.guild.roles.cache.find(r => r.name === roleName);
+		const mentions = Object.keys(FAMILY_ROLES).map(type => {
+			const discordRole = interaction.guild.roles.cache.find(r => isFamilyRole(r, type));
 			return discordRole ? `<@&${discordRole.id}>` : null;
 		}).filter(Boolean).join(" ");
 		await interaction.reply({ content: mentions, embeds: [embed] });
@@ -2476,7 +2461,7 @@ client.on("interactionCreate", async (interaction) => {
 				"💧 Lukewarm Tap Water - In the Doghouse",
 				`${targetMember.displayName} has **${favor}** favor points.\n\n` +
 				`*"You have brought disrepute to the household and tested my patience. You have not earned fine tea today. Assist with chores and behave before asking for luxuries."*`,
-				"#e56b6f"
+				PALETTE.SUNSET
 			);
 			await interaction.reply({ embeds: [embed] });
 			return;
@@ -2497,7 +2482,7 @@ client.on("interactionCreate", async (interaction) => {
 			"🫖 The Butler's Afternoon Tea Cart",
 			`The butler wheels in the mahogany tea cart for **${targetMember.displayName}**.\n` +
 			`Please choose a blend from the tea cart below:`,
-			guildState.nightMode ? "#2b2d42" : "#f5c2e7"
+			guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.BLUSH
 		);
 		await interaction.reply({ embeds: [embed], components: [row] });
 		return;
@@ -2511,7 +2496,7 @@ client.on("interactionCreate", async (interaction) => {
 				"🍞 Stale Bread Crusts - In the Doghouse",
 				`${targetMember.displayName} has **${favor}** favor points.\n\n` +
 				`*"A dried heel of yesterday's loaf. Those who sow chaos in the house do not receive pastries. Go do some chores."*`,
-				"#e56b6f"
+				PALETTE.SUNSET
 			);
 			await interaction.reply({ embeds: [embed] });
 			return;
@@ -2532,7 +2517,7 @@ client.on("interactionCreate", async (interaction) => {
 			"🧺 The Butler's Pantry Selection",
 			`The butler opens the manor pantry for **${targetMember.displayName}**.\n` +
 			`Select a refreshment from the list below:`,
-			guildState.nightMode ? "#2b2d42" : "#f5c2e7"
+			guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.BLUSH
 		);
 		await interaction.reply({ embeds: [embed], components: [row] });
 		return;
@@ -2549,7 +2534,7 @@ client.on("interactionCreate", async (interaction) => {
 			"📋 The Manor Chore Board",
 			`The household requires upkeep. Select a duty below to assist the butler and earn favor points.\n\n` +
 			`*Warning: Skill rolls determine your results! Perfect effort is rewarded, but clumsy mishaps will damage heirlooms.*`,
-			guildState.nightMode ? "#2b2d42" : "#94e2d5"
+			guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.OCEAN
 		);
 		await interaction.reply({ embeds: [embed], components: [row] });
 		return;
@@ -2586,7 +2571,7 @@ client.on("interactionCreate", async (interaction) => {
 			}
 		}
 
-		const embed = butlerEmbed("🛎️ The Service Bell", fullResponse, guildState.nightMode ? "#2b2d42" : "#ffd700");
+		const embed = butlerEmbed("🛎️ The Service Bell", fullResponse, guildState.nightMode ? PALETTE.ESPRESSO : PALETTE.CHAMPAGNE);
 		await interaction.reply({ embeds: [embed] });
 		return;
 	}
@@ -2629,7 +2614,7 @@ client.on("interactionCreate", async (interaction) => {
 				`**Reported by:** <@${interaction.user.id}>\n` +
 				`**Infraction:** *"${infraction}"*\n\n` +
 				`**Head Butler's Ledger Note:**\n*"${commentary}"*`,
-				"#e76f51"
+				PALETTE.SUNSET
 			);
 			await interaction.reply({ embeds: [embed] });
 
@@ -2665,7 +2650,7 @@ client.on("interactionCreate", async (interaction) => {
 			const embed = butlerEmbed(
 				"📜 Manor Incident Ledger",
 				lines.join("\n\n"),
-				"#2b2d42"
+				PALETTE.ESPRESSO
 			);
 			await interaction.reply({ embeds: [embed] });
 			return;
@@ -2721,7 +2706,7 @@ client.on("interactionCreate", async (interaction) => {
 				`**Original Infraction:** *"${incident.infraction}"*\n\n` +
 				`**Head of Household Verdict:**\n${verdictDescription}\n\n` +
 				`Current favor for <@${incident.targetId}>: **${guildState.favor[incident.targetId]}** points (${getFavorTier(guildState.favor[incident.targetId]).title}).`,
-				"#a6e3a1"
+				PALETTE.OCEAN
 			);
 			await interaction.reply({ embeds: [embed] });
 			return;
@@ -2774,7 +2759,7 @@ client.on("interactionCreate", async (interaction) => {
 		const emoji = emojiMap[command] || "🤍";
 		const title = `${emoji} ${command.charAt(0).toUpperCase() + command.slice(1)}`;
 		
-		const embed = butlerEmbed(title, reply, guildState.nightMode ? "#2b2d42" : undefined);
+		const embed = butlerEmbed(title, reply, guildState.nightMode ? PALETTE.ESPRESSO : undefined);
 		await interaction.reply({ embeds: [embed] });
 		return;
 	}
