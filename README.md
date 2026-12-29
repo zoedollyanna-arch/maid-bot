@@ -110,7 +110,7 @@ Right-click any member in chat -> **Apps**:
 The bot also exposes an authenticated HTTP endpoint for Karlee Tower notifications:
 
 ```text
-POST https://maid-bot-lbgd.onrender.com/api/karlee/event
+POST https://maid-bot-virginia.onrender.com/api/karlee/event
 ```
 
 Second Life scripts send JSON like:
