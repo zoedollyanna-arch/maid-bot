@@ -15,6 +15,7 @@ const KARLEE_API_SECRET = process.env.KARLEE_API_SECRET || "";
 const KARLEE_MAX_BODY_BYTES = 16 * 1024;
 const pendingKarleeEvents = [];
 let karleeClient = null;
+let discordStatus = "logging in";
 
 http.createServer(handleHttpRequest).listen(PORT, () => console.log(`[HTTP] Health server listening on port ${PORT}`));
 // ──────────────────────────────────────────────────────────────────────────
@@ -220,7 +221,7 @@ async function handleHttpRequest(req, res) {
 		const url = new URL(req.url || "/", "http://localhost");
 		if ((req.method === "GET" || req.method === "HEAD") && ["/", "/health"].includes(url.pathname)) {
 			res.writeHead(200, { "Content-Type": "text/plain" });
-			res.end("Jwett Family Estates Head Butler is on duty.");
+			res.end(`Jwett Family Estates Head Butler is on duty.\nDiscord: ${karleeClient?.isReady() ? "connected" : discordStatus}`);
 			return;
 		}
 		if (req.method !== "POST" || url.pathname !== KARLEE_EVENT_PATH) {
@@ -2771,4 +2772,15 @@ client.on("interactionCreate", async (interaction) => {
 	await interaction.reply("Unknown command.");
 });
 
-client.login(process.env.DISCORD_TOKEN);
+// The web page can be up while Discord is not, so say which one is the problem.
+client.rest.on("response", (request, response) => {
+	if (client.isReady() || response.status < 400) return;
+	const wait = Number(response.headers.get("retry-after")) || 0;
+	discordStatus = `login refused (HTTP ${response.status}${wait ? `, retrying in ${Math.ceil(wait / 60)} min` : ""})`;
+	console.error(`[Discord] ${discordStatus} on ${request.route}`);
+});
+client.on("error", (error) => console.error("[Discord] Connection error:", error.message));
+client.login(process.env.DISCORD_TOKEN).catch((error) => {
+	console.error(`[Discord] Login failed: ${error.message}`);
+	process.exit(1);
+});
