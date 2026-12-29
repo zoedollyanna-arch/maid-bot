@@ -3,14 +3,14 @@ const path = require("path");
 const http = require("http");
 const crypto = require("crypto");
 require("dotenv").config();
-const { CHANNELS, FAMILY_ROLES, VISITOR_ROLE_ID, currentChannelId, isFamilyRole } = require("./estate");
+const { CHANNELS, FAMILY_ROLES, VISITOR_ROLE_ID, currentChannelId, karleeChannelId, isFamilyRole } = require("./estate");
 
 // ── Web Service keep-alive & Karlee event bridge ───────────────────────────
 // Render's free tier requires a listening HTTP server or it will kill the
 // process. This server also accepts authenticated Second Life notifications.
 const PORT = process.env.PORT || 3000;
 const KARLEE_EVENT_PATH = "/api/karlee/event";
-const KARLEE_DISCORD_CHANNEL_ID = currentChannelId(process.env.KARLEE_DISCORD_CHANNEL_ID || CHANNELS.COURTYARD);
+const KARLEE_DISCORD_CHANNEL_ID = karleeChannelId(process.env.KARLEE_DISCORD_CHANNEL_ID);
 const KARLEE_API_SECRET = process.env.KARLEE_API_SECRET || "";
 const KARLEE_MAX_BODY_BYTES = 16 * 1024;
 const pendingKarleeEvents = [];
@@ -50,6 +50,7 @@ const {
 	COLORS: RP_COLORS,
 } = require("./jwettMoments");
 const { PALETTE, EstateEmbed, refreshColor } = require("./theme");
+const { buildKarleeLogEmbed } = require("./karleeLog");
 
 const DATA_PATH = path.join(__dirname, "data.json");
 const DEFAULT_WELCOME_CHANNEL_ID = CHANNELS.WELCOME;
@@ -67,9 +68,9 @@ const client = new Client({
 karleeClient = client;
 
 const KARLEE_SYSTEMS = {
-	security: { emoji: "🛡️", label: "Estate Security", color: PALETTE.CHAMPAGNE },
-	chores: { emoji: "♡", label: "Chore Club", color: PALETTE.BLUSH },
-	estate: { emoji: "🏰", label: "Estate Report", color: PALETTE.OCEAN },
+	security: { color: PALETTE.CHAMPAGNE },
+	chores: { color: PALETTE.BLUSH },
+	estate: { color: PALETTE.OCEAN },
 };
 
 function sendJson(res, status, payload) {
@@ -140,6 +141,14 @@ function sanitizeKarleeEvent(payload) {
 		description: cleanKarleeText(payload.description, 1800),
 		color,
 		fields,
+		event: cleanKarleeText(payload.event, 40),
+		who: cleanKarleeText(payload.who, 36),
+		name: cleanKarleeText(payload.name, 80),
+		role: cleanKarleeText(payload.role, 40),
+		by: cleanKarleeText(payload.by, 80),
+		byId: cleanKarleeText(payload.byId, 36),
+		chore: cleanKarleeText(payload.chore, 40).toLowerCase(),
+		assigned: cleanKarleeText(payload.assigned, 40),
 	};
 }
 
@@ -194,15 +203,10 @@ async function flushKarleeEvents() {
 			if (!channel || typeof channel.send !== "function") throw new Error("Tending channel unavailable");
 			const guildState = channel.guildId ? getGuildState(channel.guildId) : null;
 			if (guildState) recordKarleeEventData(guildState, event);
-			const meta = KARLEE_SYSTEMS[event.system];
-			const description = event.description || " ";
-			const embed = butlerEmbed(
-				`${meta.emoji} ${event.title}`,
-				event.system === "chores" && description.trim() ? `♡ ${description} ♡` : description,
-				event.color
-			);
+			if (guildState && !guildState.karlee.names) guildState.karlee.names = {};
+			const embed = buildKarleeLogEmbed(event, guildState?.karlee.names);
 			if (event.fields.length > 0) embed.addFields(event.fields);
-			await channel.send({ embeds: [embed] });
+			await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
 			pendingKarleeEvents.shift();
 		} catch (error) {
 			console.error("Failed to post Karlee event:", error);

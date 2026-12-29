@@ -3,7 +3,8 @@
 
 const CHANNELS = {
 	WELCOME: "1585194535049367613", // welcome-home
-	COURTYARD: "1585194852033765377", // the-courtyard (daily tending, Karlee events)
+	COURTYARD: "1585194852033765377", // the-courtyard (daily tending)
+	KARLEE: "1587258812795068447", // karlee-highrise-activity (Second Life activity log)
 };
 
 // Channels deleted on 2026-12-23, and the ones that replaced them. Saved
@@ -14,6 +15,9 @@ const REPLACED_CHANNELS = {
 };
 
 const currentChannelId = (id) => REPLACED_CHANNELS[id] || id;
+
+// Karlee posts used to share a channel that is gone, so an old setting means "use the log channel".
+const karleeChannelId = (id) => (id && !REPLACED_CHANNELS[id] ? id : CHANNELS.KARLEE);
 
 const FAMILY_ROLES = {
 	head: { id: "1461368228742959176", env: "ROLE_HEAD", name: "Head of Household" },
@@ -29,4 +33,4 @@ function isFamilyRole(role, type) {
 	return role.id === family.id || role.name === (process.env[family.env] || family.name);
 }
 
-module.exports = { CHANNELS, FAMILY_ROLES, VISITOR_ROLE_ID, currentChannelId, isFamilyRole };
+module.exports = { CHANNELS, FAMILY_ROLES, VISITOR_ROLE_ID, currentChannelId, karleeChannelId, isFamilyRole };
